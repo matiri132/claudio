@@ -21,14 +21,20 @@ var scriptContent string
 // about. Claude pipes a JSON object to its configured statusline command;
 // our script tees it to disk and we unmarshal it here. RateLimits and
 // Model are account-global; ContextWindow is per-session.
+//
+// ResetsAt is the Unix timestamp (seconds since epoch) at which each
+// rate-limit window rolls over — Claude emits this alongside the used
+// percentage so callers can render a "resets in Nh Mm" countdown.
 type Data struct {
 	SessionID  string `json:"session_id"`
 	RateLimits struct {
 		FiveHour struct {
 			UsedPercentage float64 `json:"used_percentage"`
+			ResetsAt       int64   `json:"resets_at"`
 		} `json:"five_hour"`
 		SevenDay struct {
 			UsedPercentage float64 `json:"used_percentage"`
+			ResetsAt       int64   `json:"resets_at"`
 		} `json:"seven_day"`
 	} `json:"rate_limits"`
 	ContextWindow struct {

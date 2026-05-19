@@ -1067,7 +1067,13 @@ func (v *SessionsView) renderBanner() string {
 func (v *SessionsView) renderMetricLines() (line5h, line7d string) {
 	if d, mtime, err := statusline.ReadLatest(); err == nil && d != nil && time.Since(mtime) < 30*time.Minute {
 		line5h = metricLabelStyle.Render("Used 5h: ") + " " + colorPct(d.RateLimits.FiveHour.UsedPercentage)
+		if r := formatResetsIn(d.RateLimits.FiveHour.ResetsAt); r != "" {
+			line5h += " " + metricLabelStyle.Render("in "+r)
+		}
 		line7d = metricLabelStyle.Render("Used 7d: ") + " " + colorPct(d.RateLimits.SevenDay.UsedPercentage)
+		if r := formatResetsIn(d.RateLimits.SevenDay.ResetsAt); r != "" {
+			line7d += " " + metricLabelStyle.Render("in "+r)
+		}
 		return
 	}
 
@@ -1108,6 +1114,33 @@ func (v *SessionsView) computeTokenMetrics() (fiveH, week int) {
 		}
 	}
 	return fiveH, week
+}
+
+// formatResetsIn renders the time-until-reset for a rate-limit window as a
+// short human string (e.g. "4h32m", "3d12h", "45m"). Returns "" when the
+// timestamp is missing or already in the past so callers can skip the
+// segment instead of showing a nonsense countdown.
+func formatResetsIn(resetsAt int64) string {
+	if resetsAt <= 0 {
+		return ""
+	}
+	until := time.Until(time.Unix(resetsAt, 0))
+	if until <= 0 {
+		return ""
+	}
+	totalMin := int(until.Minutes())
+	h := totalMin / 60
+	m := totalMin % 60
+	d := h / 24
+	h = h % 24
+	switch {
+	case d > 0:
+		return fmt.Sprintf("%dd%dh", d, h)
+	case h > 0:
+		return fmt.Sprintf("%dh%dm", h, m)
+	default:
+		return fmt.Sprintf("%dm", m)
+	}
 }
 
 // colorPct returns a styled percentage string, color-coded by severity:
