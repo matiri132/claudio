@@ -20,6 +20,7 @@ import (
 	"github.com/mxchxdx/ctui/internal/mover"
 	"github.com/mxchxdx/ctui/internal/pathutil"
 	"github.com/mxchxdx/ctui/internal/procs"
+	"github.com/mxchxdx/ctui/internal/statusline"
 	"github.com/mxchxdx/ctui/internal/terminal"
 	"github.com/mxchxdx/ctui/internal/trash"
 )
@@ -127,6 +128,15 @@ var (
 			Border(lipgloss.NormalBorder()).
 			BorderForeground(lipgloss.Color("240"))
 	logoStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("87"))
+
+	// Banner palette: dim labels, cyan-bold values, blue-bold commands,
+	// and three-step traffic-light coloring for the rate-limit percentages.
+	metricLabelStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	metricValueStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("87")).Bold(true)
+	cmdStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true).Width(11)
+	pctOKStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)
+	pctWarnStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
+	pctCritStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
 )
 
 const moveSelectCurrentRow = "[ use this directory as destination ]"
@@ -460,7 +470,9 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		v.width = m.Width
 		v.height = m.Height
-		v.table.SetHeight(v.tableViewportHeight())
+		// Resize triggers a column-width recompute so the table grows or
+		// shrinks with the viewport instead of staying at its launch widths.
+		v.rebuildTable()
 	case tea.KeyMsg:
 		// In move-browser create-folder sub-state every key is text input or
 		// a control of the prompt. Hand off before the global key switch.
@@ -955,14 +967,18 @@ func (v *SessionsView) shouldBoxBody() bool {
 	return false
 }
 
-// wrapBody draws the bordered box around the main body. We deliberately do
-// NOT pass a Width here so the box hugs its content (the table at its
-// natural width) instead of triggering lipgloss's line-wrapping when the
-// box width would exceed the content. Overflow on narrow terminals is
-// handled at App.View() by per-line clipping; the trade-off is that on a
-// terminal narrower than the table, the right border gets cut off — but
-// rows stay single-line, which is what the user wanted.
+// wrapBody draws the bordered box around the main body. On terminals wide
+// enough to contain the table at its responsive column widths plus the
+// 2-char border, we stretch the box to the full terminal width so the
+// right border lands at the right edge. On terminals too narrow for that,
+// we fall back to letting the box hug the natural content — otherwise
+// lipgloss would wrap each table cell to multiple lines. The per-line
+// clip at App.View then trims overflow on the right.
 func (v *SessionsView) wrapBody(body string) string {
+	natural := lipgloss.Width(body)
+	if v.width > 0 && v.width >= natural+2 {
+		return bodyBorderStyle.Width(v.width).Render(body)
+	}
 	return bodyBorderStyle.Render(body)
 }
 
@@ -990,54 +1006,124 @@ func ClipLinesToWidth(s string, width int) string {
 // renderBanner produces the top three-box banner (Claude metrics, command
 // cheatsheet, ctui ASCII logo). Skipped on narrow terminals where the
 // three columns would not fit.
+//
+// Rate-limit percentages prefer the real values Claude writes to the
+// statusline cache (only available when `ctui statusline install` has
+// wired our script into Claude's settings). When the cache is missing or
+// stale, we fall back to an approximation computed from JSONL aggregates
+// against a user-tunable cap, and mark those rows with "~est" so the user
+// can tell at a glance whether they're looking at truth or a guess.
 func (v *SessionsView) renderBanner() string {
-	if v.width < 92 {
+	if !v.bannerVisible() {
 		return ""
 	}
-	today, week := v.computeTokenMetrics()
+	line5h, line7d := v.renderMetricLines()
 	metrics := []string{
 		bannerTitleStyle.Render("Claude"),
-		"Tokens (24h):  " + humanInt(today),
-		"Tokens (7d):   " + humanInt(week),
-		"Live sessions: " + fmt.Sprintf("%d", countLive(v.groups)),
-		"Sessions:      " + fmt.Sprintf("%d", countSessions(v.groups)),
+		line5h,
+		line7d,
+		metricLabelStyle.Render("Live:    ") + " " +
+			metricValueStyle.Render(fmt.Sprintf("%d", countLive(v.groups))),
+		metricLabelStyle.Render("Sessions:") + " " +
+			metricValueStyle.Render(fmt.Sprintf("%d", countSessions(v.groups))),
 	}
+
 	cheats := []string{
 		bannerTitleStyle.Render("Cheatsheet"),
-		"  ?              help / all commands",
-		"  :rename <name> rename project",
-		"  :group ...     create / add / rm",
-		"  :q             quit",
+		"  " + cmdStyle.Render("<?>") + "  help / commands",
+		"  " + cmdStyle.Render("<:rename>") + "  rename project",
+		"  " + cmdStyle.Render("<:group>") + "  manage groups",
+		"  " + cmdStyle.Render("<:q>") + "  quit",
 	}
+
 	logo := []string{
 		bannerTitleStyle.Render("ctui"),
 		logoStyle.Render(asciiLogo),
 	}
-	left := bannerBoxStyle.Width(26).Render(strings.Join(metrics, "\n"))
-	center := bannerBoxStyle.Width(38).Render(strings.Join(cheats, "\n"))
-	right := bannerBoxStyle.Width(28).Render(strings.Join(logo, "\n"))
+
+	// Three boxes share the full terminal width. The split is 30/40/30 —
+	// the logo box gets just enough; metrics and cheatsheet absorb most of
+	// the slack as the terminal grows.
+	leftW := v.width * 30 / 100
+	centerW := v.width * 40 / 100
+	rightW := v.width - leftW - centerW
+	left := bannerBoxStyle.Width(leftW).Render(strings.Join(metrics, "\n"))
+	center := bannerBoxStyle.Width(centerW).Render(strings.Join(cheats, "\n"))
+	right := bannerBoxStyle.Width(rightW).Render(strings.Join(logo, "\n"))
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, center, right)
 }
 
+// renderMetricLines returns the two lines for the Claude box's rate-limit
+// percentages (5h, 7d). If a recent statusline cache is available we use
+// its real percentages; otherwise we compute an approximation from JSONL
+// totals against the configured caps and tag the lines with "~est".
+//
+// "Recent" is mtime < 30 minutes. Older caches probably reflect a session
+// that has long since ended and would mislead more than help.
+//
+// Context% is intentionally NOT shown here — it's per-session, so showing
+// "the last session's context%" in a global banner is misleading. The
+// per-session column in the detail table carries it instead.
+func (v *SessionsView) renderMetricLines() (line5h, line7d string) {
+	if d, mtime, err := statusline.ReadLatest(); err == nil && d != nil && time.Since(mtime) < 30*time.Minute {
+		line5h = metricLabelStyle.Render("Used 5h: ") + " " + colorPct(d.RateLimits.FiveHour.UsedPercentage)
+		line7d = metricLabelStyle.Render("Used 7d: ") + " " + colorPct(d.RateLimits.SevenDay.UsedPercentage)
+		return
+	}
+
+	// Fallback: approximate from JSONL aggregates against the configured caps.
+	fiveH, week := v.computeTokenMetrics()
+	limit5h := v.cfg.Claude.Limit5h
+	if limit5h <= 0 {
+		limit5h = 220_000_000
+	}
+	limit7d := v.cfg.Claude.Limit7d
+	if limit7d <= 0 {
+		limit7d = 1_000_000_000
+	}
+	pct5h := float64(fiveH) / float64(limit5h) * 100
+	pct7d := float64(week) / float64(limit7d) * 100
+	suffix := metricLabelStyle.Render(" ~est")
+	line5h = metricLabelStyle.Render("Used 5h: ") + " " + colorPct(pct5h) + suffix
+	line7d = metricLabelStyle.Render("Used 7d: ") + " " + colorPct(pct7d) + suffix
+	return
+}
+
 // computeTokenMetrics aggregates token totals across sessions active in the
-// last 24h and 7d. This is an approximation — exact per-turn timestamps
-// would require parser changes — but the result tracks usage well enough
-// for a banner readout.
-func (v *SessionsView) computeTokenMetrics() (today, week int) {
+// last 5h (Claude's rolling rate-limit window) and 7d (weekly cap). It's
+// an approximation — exact per-turn timestamps would need parser changes —
+// but tracks usage well enough for a banner gauge.
+func (v *SessionsView) computeTokenMetrics() (fiveH, week int) {
 	now := time.Now()
-	todayCutoff := now.Add(-24 * time.Hour)
+	fiveHCutoff := now.Add(-5 * time.Hour)
 	weekCutoff := now.Add(-7 * 24 * time.Hour)
 	for _, g := range v.groups {
 		for _, s := range g.Sessions {
 			if s.LastActivity.After(weekCutoff) {
 				week += s.TotalTokens()
-				if s.LastActivity.After(todayCutoff) {
-					today += s.TotalTokens()
+				if s.LastActivity.After(fiveHCutoff) {
+					fiveH += s.TotalTokens()
 				}
 			}
 		}
 	}
-	return today, week
+	return fiveH, week
+}
+
+// colorPct returns a styled percentage string, color-coded by severity:
+//   - green  for < 50%
+//   - yellow for 50–80%
+//   - red    for >= 80% (and bold past 100%)
+func colorPct(pct float64) string {
+	text := fmt.Sprintf("(%.0f%%)", pct)
+	switch {
+	case pct < 50:
+		return pctOKStyle.Render(text)
+	case pct < 80:
+		return pctWarnStyle.Render(text)
+	default:
+		return pctCritStyle.Render(text)
+	}
 }
 
 func (v *SessionsView) renderToast() string {
@@ -1371,13 +1457,10 @@ func (v *SessionsView) renderConfirmRestoreCard() string {
 }
 
 func (v *SessionsView) cardWidth() int {
-	w := 90
-	if v.width > 0 && v.width-4 < w {
-		w = v.width - 4
+	if v.width <= 0 {
+		return 90
 	}
-	if v.width > 100 {
-		w = v.width - 6
-	}
+	w := v.width - 4
 	if w < 60 {
 		w = 60
 	}
@@ -1424,15 +1507,15 @@ func (v *SessionsView) rebuildTable() {
 	var rows []table.Row
 	switch v.mode {
 	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete:
-		cols = groupColumns()
+		cols = groupColumns(v.width)
 		rows = v.groupRows()
 	case modeDetail, modeDescribeSession, modeConfirmDelete:
-		cols = detailColumns()
+		cols = detailColumns(v.width)
 		if v.selected != nil {
 			rows = detailRows(v.selected.Sessions)
 		}
 	case modeTrash, modeConfirmRestore:
-		cols = trashColumns()
+		cols = trashColumns(v.width)
 		rows = v.trashRows()
 	case modeMove, modeConfirmMove:
 		cols = moveColumns(v.width)
@@ -1462,6 +1545,10 @@ func (v *SessionsView) rebuildTable() {
 		v.table = t
 		v.tableInitialized = true
 	} else {
+		// Same layout — keep the existing table.Model (and its cursor)
+		// and just refresh columns (widths may have changed on resize),
+		// rows, and the viewport height.
+		v.table.SetColumns(cols)
 		v.table.SetRows(rows)
 		v.table.SetHeight(height)
 	}
@@ -1575,12 +1662,65 @@ func (v *SessionsView) restoreCursor() {
 	}
 }
 
-func groupColumns() []table.Column {
-	// Marker column is 4 chars wide instead of 2 so it can absorb the
-	// 2-char indent applied to rows nested under a user-group: a nested
-	// live row puts "  ●" in this column, and a nested idle row keeps the
-	// trailing-space cue.
-	return []table.Column{
+// scaleCols distributes the difference between the table interior width
+// target and the sum of baseline column widths across a set of flexible
+// columns (by index). When the terminal is wider than baseline, surplus
+// is added; when narrower, flexible columns shrink down to their min.
+func scaleCols(base []table.Column, target int, flexIdx []int, flexMin []int) []table.Column {
+	out := append([]table.Column(nil), base...)
+	if target <= 0 || len(flexIdx) == 0 {
+		return out
+	}
+	baseline := 0
+	for _, c := range base {
+		baseline += c.Width
+	}
+	diff := target - baseline
+	if diff > 0 {
+		share := diff / len(flexIdx)
+		remainder := diff - share*len(flexIdx)
+		for i, idx := range flexIdx {
+			add := share
+			if i == len(flexIdx)-1 {
+				add += remainder
+			}
+			out[idx].Width += add
+		}
+	} else if diff < 0 {
+		need := -diff
+		for i, idx := range flexIdx {
+			if need <= 0 {
+				break
+			}
+			room := out[idx].Width - flexMin[i]
+			if room <= 0 {
+				continue
+			}
+			cut := room
+			if cut > need {
+				cut = need
+			}
+			out[idx].Width -= cut
+			need -= cut
+		}
+	}
+	return out
+}
+
+// tableInterior returns the column-sum target so the table fits inside the
+// body box at the current terminal width. Accounts for the body box border
+// (2 chars) and bubbles/table's per-cell padding (2 chars × ncols).
+func tableInterior(termWidth, ncols int) int {
+	if termWidth <= 0 {
+		return 0
+	}
+	return termWidth - 2 - 2*ncols
+}
+
+// groupColumns returns the column layout for the :sessions / groups view.
+// PROJECT and WORKING DIR are flexible; numeric columns stay fixed.
+func groupColumns(termWidth int) []table.Column {
+	base := []table.Column{
 		{Title: " ", Width: 4},
 		{Title: "PROJECT", Width: 22},
 		{Title: "WORKING DIR", Width: 40},
@@ -1589,6 +1729,7 @@ func groupColumns() []table.Column {
 		{Title: "TOKENS", Width: 12},
 		{Title: "LAST", Width: 10},
 	}
+	return scaleCols(base, tableInterior(termWidth, len(base)), []int{1, 2}, []int{12, 15})
 }
 
 // buildDisplayRows assembles the groups-view list combining user-groups
@@ -1730,14 +1871,31 @@ func (v *SessionsView) groupRows() []table.Row {
 	return rows
 }
 
+// bannerMinWidth and bannerMinHeight are the dimensions below which we hide
+// the banner. Width: at 30/40/30 split below 100 cols, individual boxes
+// would have to wrap their content lines (logo glyphs, cheatsheet command
+// lines, metric strings). Height: below ~24 rows the banner crowds the
+// table to a useless number of rows; better to hide and let the table
+// breathe. Either condition triggers a clean hide instead of partial
+// rendering.
+const (
+	bannerMinWidth  = 100
+	bannerMinHeight = 24
+	bannerHeight    = 7 // 5 content lines (title + 4 data) + 2 border lines
+)
+
+func (v *SessionsView) bannerVisible() bool {
+	return v.width >= bannerMinWidth && v.height >= bannerMinHeight
+}
+
 // tableViewportHeight computes how many rows the table can use given the
 // current terminal height, accounting for the banner (if visible), the
 // mode-header line, the body box border, the optional toast line, the
 // status bar, and the footer line.
 func (v *SessionsView) tableViewportHeight() int {
-	chrome := 6 // mode header + toast + status + footer + scrollbar safety
-	if v.width >= 92 {
-		chrome += 6 // banner (4 content + 2 border)
+	chrome := 6 // mode header + toast + status + footer + safety
+	if v.bannerVisible() {
+		chrome += bannerHeight
 	}
 	if v.shouldBoxBody() {
 		chrome += 2 // body box top + bottom border
@@ -1752,17 +1910,19 @@ func ageOrDash(t time.Time) string {
 	return humanAge(time.Since(t))
 }
 
-func detailColumns() []table.Column {
-	return []table.Column{
+func detailColumns(termWidth int) []table.Column {
+	base := []table.Column{
 		{Title: " ", Width: 2},
 		{Title: "PROJECT", Width: 18},
-		{Title: "WORKING DIR", Width: 30},
-		{Title: "TITLE", Width: 36},
-		{Title: "MODEL", Width: 18},
+		{Title: "WORKING DIR", Width: 28},
+		{Title: "TITLE", Width: 32},
+		{Title: "MODEL", Width: 16},
+		{Title: "CTX", Width: 5},
 		{Title: "TURNS", Width: 6},
 		{Title: "TOKENS", Width: 10},
 		{Title: "LAST", Width: 8},
 	}
+	return scaleCols(base, tableInterior(termWidth, len(base)), []int{1, 2, 3}, []int{10, 15, 20})
 }
 
 func detailRows(ss []domain.SessionSummary) []table.Row {
@@ -1772,12 +1932,17 @@ func detailRows(ss []domain.SessionSummary) []table.Row {
 		if s.Live {
 			marker = liveGlyph
 		}
+		ctx := "—"
+		if s.ContextPct != nil {
+			ctx = fmt.Sprintf("%.0f%%", *s.ContextPct)
+		}
 		rows = append(rows, table.Row{
 			marker,
 			truncate(pathutil.FriendlyName(s.DisplayPath()), 17),
-			truncate(pathutil.Display(s.DisplayPath()), 29),
-			truncate(s.Title, 35),
-			truncate(shortModel(s.Model), 17),
+			truncate(pathutil.Display(s.DisplayPath()), 27),
+			truncate(s.Title, 31),
+			truncate(shortModel(s.Model), 15),
+			ctx,
 			fmt.Sprintf("%d", s.Turns),
 			humanInt(s.TotalTokens()),
 			humanAge(time.Since(s.LastActivity)),
@@ -1786,8 +1951,8 @@ func detailRows(ss []domain.SessionSummary) []table.Row {
 	return rows
 }
 
-func trashColumns() []table.Column {
-	return []table.Column{
+func trashColumns(termWidth int) []table.Column {
+	base := []table.Column{
 		{Title: "TITLE", Width: 38},
 		{Title: "PROJECT", Width: 18},
 		{Title: "WORKING DIR", Width: 30},
@@ -1795,6 +1960,7 @@ func trashColumns() []table.Column {
 		{Title: "SIZE", Width: 9},
 		{Title: "DELETED", Width: 8},
 	}
+	return scaleCols(base, tableInterior(termWidth, len(base)), []int{0, 1, 2}, []int{20, 10, 15})
 }
 
 func moveColumns(termWidth int) []table.Column {
@@ -1878,6 +2044,16 @@ func loadSessionsCmd() tea.Cmd {
 		}
 		live, _ := procs.FindLiveProcesses()
 		markLive(sessions, live)
+		// Enrich each session with its last-known context% from the
+		// statusline cache, if available. Single batched read avoids
+		// per-row I/O during render.
+		ctxData := statusline.ReadAllSessions()
+		for i := range sessions {
+			if d, ok := ctxData[sessions[i].ID]; ok && d != nil {
+				pct := d.ContextWindow.UsedPercentage
+				sessions[i].ContextPct = &pct
+			}
+		}
 		groups := domain.BuildGroups(sessions, pathutil.Home())
 		return sessionsLoadedMsg{groups: groups}
 	}

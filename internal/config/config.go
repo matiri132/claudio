@@ -20,12 +20,28 @@ type TerminalConfig struct {
 
 type ClaudeConfig struct {
 	Bin string `toml:"bin"`
+	// Token caps for the rate-limit gauge in the banner. These are
+	// user-tunable estimates because Anthropic doesn't expose the actual
+	// plan caps programmatically. Zero means "use defaults".
+	Limit5h int64 `toml:"limit_5h,omitempty"`
+	Limit7d int64 `toml:"limit_7d,omitempty"`
 }
+
+const (
+	// Reasonable default caps for the percentage gauge. Users on a different
+	// plan can override in ~/.config/ctui/config.toml.
+	defaultLimit5h int64 = 220_000_000
+	defaultLimit7d int64 = 1_000_000_000
+)
 
 func Default() Config {
 	return Config{
 		Terminal: TerminalConfig{Name: ""},
-		Claude:   ClaudeConfig{Bin: "claude"},
+		Claude: ClaudeConfig{
+			Bin:     "claude",
+			Limit5h: defaultLimit5h,
+			Limit7d: defaultLimit7d,
+		},
 	}
 }
 
@@ -54,6 +70,12 @@ func Load() (Config, error) {
 	}
 	if c.Claude.Bin == "" {
 		c.Claude.Bin = "claude"
+	}
+	if c.Claude.Limit5h <= 0 {
+		c.Claude.Limit5h = defaultLimit5h
+	}
+	if c.Claude.Limit7d <= 0 {
+		c.Claude.Limit7d = defaultLimit7d
 	}
 	return c, nil
 }

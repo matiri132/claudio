@@ -22,6 +22,11 @@ type SessionSummary struct {
 	Live                bool
 	LivePID             int
 	SizeBytes           int64
+
+	// ContextPct is the per-session context-window usage percentage as
+	// reported by Claude on its last statusline render. Nil when no
+	// statusline cache exists for this session.
+	ContextPct *float64
 }
 
 func (s SessionSummary) TotalTokens() int {
