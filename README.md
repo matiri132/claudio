@@ -1,0 +1,311 @@
+# ctui
+
+A k9s-style terminal UI for [Claude Code](https://docs.anthropic.com/en/docs/claude-code).
+Browse your local sessions, see live rate-limit / context gauges, group projects
+the way you actually think about them, resume from anywhere, and never lose a
+transcript again.
+
+```
+╭─ Claude ───────────────╮ ╭─ Cheatsheet ──────────────────╮ ╭─ ctui ────────────────╮
+│ Claude                 │ │ Cheatsheet                    │ │ ctui                  │
+│ Used 5h:    (34%)      │ │   <?>          help / commands│ │   ___ ___ _   _ ___   │
+│ Used 7d:    (8%)       │ │   <:rename>    rename project │ │  / __|_ _| | | |_ _|  │
+│ Live:       2          │ │   <:group>     manage groups  │ │ | (__  | | | |_| || | │
+│ Sessions:   34         │ │   <:q>         quit           │ │  \___| |_|  \___/|___|│
+╰────────────────────────╯ ╰───────────────────────────────╯ ╰───────────────────────╯
+
+ctui ▸ :sessions
+┌─────────────────────────────────────────────────────────────────────────────────────┐
+│      PROJECT             WORKING DIR             SESSIONS  TURNS  TOKENS  LAST      │
+│ ▼    Clientes Craftech   (2 projects)                1/23   2282  749.0M  2m        │
+│   ●    yalo                ~/git/yalo                1/19   2021  690.0M  2m        │
+│        netwey/adb          ~/git/netwey/adb             4    261   59.1M  3d        │
+│      prometeo            ~/git/prometeo                 4    193   19.0M  1w        │
+│      group               ~/Documents/group              1     42   3.8M   5d        │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+[↵/l] open • [d] describe • [r] refresh • [:] cmd • [↑↓/jk] nav
+```
+
+## Why
+
+Claude Code stores sessions as JSONL transcripts under `~/.claude/projects/`,
+one directory per working dir (path-encoded). After a few weeks the directory
+has dozens of sessions across many projects and the only ways to navigate are
+`claude --resume` (which only sees the cwd you started it in) and `ls`.
+
+`ctui` reads those transcripts directly and gives you a single live view: who's
+running right now, what's been touched today, how close you are to a rate
+limit, which sessions have grown to 80%+ of their context window, and a fast
+way to resume any of them in a fresh terminal.
+
+## Features
+
+- **Live session list** — every transcript under `~/.claude/projects/`, grouped
+  by working directory, sortable, with token totals and last-activity age.
+- **Live detection** — sessions that are actively being written by a running
+  `claude` process are flagged via `/proc/<pid>/comm` + `/proc/<pid>/cwd`.
+  Resume / delete / move are refused on live transcripts to avoid corrupting
+  in-flight writes.
+- **Real rate-limit & context gauges** — a small bash hook (installed by
+  `ctui init`) lets ctui read the same `rate_limits.{five_hour,seven_day}` and
+  per-session `context_window.used_percentage` numbers your Claude statusline
+  shows. Pro/Max subscriptions only — on API-key plans the fields are absent.
+- **User-defined groups** — cluster auto-detected projects into your own
+  cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
+  Expand/collapse, member counts, multi-group membership.
+- **Project rename** — override the auto-detected project name with anything,
+  per-project, persisted in `~/.config/ctui/projects.toml`.
+- **Resume in a new window** — Enter on a session launches it via
+  `claude --resume <uuid>` in a terminal emulator picked up by autodetect
+  (kitty / alacritty / wezterm / ghostty / foot / konsole / gnome-terminal /
+  xfce4-terminal / terminator / tilix / urxvt / xterm / st) or overridden in
+  `config.toml`.
+- **Trash bin** — `:delete` gzip-archives a session to
+  `~/.cache/ctui/trash/<uuid>/` with metadata sidecar; `:trash` lists the bin
+  and `Enter` (with confirm modal) restores to the original path.
+- **Move session cwd** — `:move` opens an interactive directory picker with
+  `c` to create a new folder; on confirm, the JSONL is moved to the new
+  encoded project dir and every embedded `cwd` field is rewritten.
+- **Command mode** — k9s-style `:command` prompt with Tab autocomplete (for
+  `:group add/rm/delete <name>`), color-coded toasts (red error / yellow
+  warning / dim info) that don't overwrite the permanent status bar.
+- **Vim keys** — `h j k l` mirror `←/↓/↑/→`. Arrows still work.
+- **Responsive layout** — banner and body box stretch with the terminal,
+  flexible columns (PROJECT, WORKING DIR, TITLE) absorb extra horizontal
+  space. Banner hides cleanly when the terminal is too narrow or too short.
+
+## Installation
+
+Requires a Linux host. Tested on Manjaro / Arch with Bash 5 and `jq` available
+for the statusline hook.
+
+### Arch / Manjaro (AUR)
+
+```bash
+yay -S ctui-git
+```
+
+This builds from the latest commit on `main`. `pacman -Rs ctui-git` to remove.
+
+### From source (any distro)
+
+Requires Go 1.21+.
+
+```bash
+git clone https://github.com/matiri132/ctui.git
+cd ctui
+make install
+```
+
+`make install` builds the binary, copies it to `~/.local/bin/ctui`, and runs
+`ctui init` to create `~/.config/ctui/config.toml` and wire ctui's statusline
+hook into `~/.claude/settings.json` (with a backup).
+
+To run without installing:
+
+```bash
+go build -o ctui ./cmd/ctui
+./ctui init       # one-time setup
+./ctui            # launch the TUI
+```
+
+## Quick start
+
+After `ctui init` ran:
+
+1. Start ctui with `ctui`.
+2. The default view (`:sessions`) lists project groups. Each group is a
+   directory that has at least one `.jsonl` transcript under it.
+3. `↵` / `l` on a group drills into its sessions. `↵` / `l` on a session
+   resumes it in a new terminal window. Esc / `h` goes back.
+4. `:` opens command mode. Try `:rename Yalo` on the cursor's group, or
+   `:group create Clientes`. Tab autocompletes group names.
+5. `?` opens a help card with every command and keybinding.
+
+If your Pro/Max statusline gauges aren't showing in the Claude banner box,
+check `ctui statusline status` — it should report the hook as installed and
+the most recent cached values. If not installed, run `ctui statusline install`.
+
+## Commands
+
+All start with `:` in command mode. Multi-word arguments are preserved
+verbatim.
+
+| Command | Action |
+|---|---|
+| `:q`, `:quit`, `:exit` | Quit ctui |
+| `:rename <name>` | Cosmetic rename of the cursor's project group |
+| `:rename ""` | Clear the override and revert to the auto-detected name |
+| `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
+| `:trash` | Switch to the trash view |
+| `:move`, `:mv` | Open the directory picker for the cursor's session |
+| `:group create <name>` | Create a new empty user-group |
+| `:group add <name>` | Add cursor's auto-group to user-group (Tab completes) |
+| `:group rm <name>` | Remove cursor's auto-group from user-group |
+| `:group delete <name>` | Delete the user-group entirely (confirm modal) |
+
+## Keybindings
+
+| Key | Action |
+|---|---|
+| `↵` / `l` | Open / drill in / resume / toggle user-group expansion |
+| `esc` / `h` / `backspace` | Back / cancel |
+| `↑↓` / `j k` | Navigate rows |
+| `d` | Describe the selected item (full card) |
+| `r` | Refresh |
+| `c` | Create folder (inside `:move` browser) |
+| `:` | Enter command mode |
+| `Tab` | Autocomplete (inside command mode) |
+| `y` / `n` | Confirm / cancel (inside confirm modals) |
+| `?` | Toggle help card |
+| `Ctrl+C` | Quit (safety) |
+
+## Configuration
+
+### `~/.config/ctui/config.toml`
+
+```toml
+[terminal]
+name = "alacritty"
+# command = "alacritty -e bash -c {cmd}"   # optional override
+
+[claude]
+bin = "claude"
+limit_5h = 220000000     # tokens, used for the rate-limit gauge fallback
+limit_7d = 1000000000
+```
+
+Run `ctui init` to generate it with sensible defaults. The terminal autodetect
+walks `$CTUI_TERMINAL → $TERM_PROGRAM → $PATH probe` in priority order.
+
+### `~/.config/ctui/projects.toml`
+
+```toml
+[groups."Clientes Craftech"]
+
+[groups."OSS"]
+notes = "open source projects"
+
+[projects."/home/foo/git/yalo"]
+name = "Yalo"
+groups = ["Clientes Craftech"]
+
+[projects."/home/foo/git/netwey/adb"]
+groups = ["Clientes Craftech"]
+```
+
+ctui rewrites this file on every metadata change. Hand-editing works but only
+fields documented above are read.
+
+### Statusline hook
+
+`ctui init` writes a shell script to `~/.local/share/ctui/statusline.sh` and
+points `statusLine.command` in `~/.claude/settings.json` at it. The script:
+
+1. Tees Claude's status-line JSON to `~/.cache/ctui/sessions/<session_id>.json`
+   for ctui to read.
+2. Renders the usual `folder (branch) [model] ctx:NN% [5h:N% 7d:N%]` line so
+   Claude's UI is unchanged.
+
+`ctui statusline uninstall` restores the previous `statusLine` value (saved
+to `~/.config/ctui/statusline-backup.json` during install).
+
+## Architecture
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│                          cmd/ctui (main)                          │
+│  Subcommand router: init, statusline install/uninstall/status     │
+└──────────────────────────────────────────────────────────────────┘
+                                  │
+        ┌──────────┬──────────────┼──────────────┬──────────────┐
+        ▼          ▼              ▼              ▼              ▼
+┌────────────┐ ┌─────────┐ ┌─────────────┐ ┌─────────┐ ┌─────────────┐
+│   config   │ │ metadata│ │  statusline │ │  trash  │ │     tui     │
+│ (settings) │ │ (groups,│ │  (hook +    │ │ (gzip + │ │ (Bubble Tea │
+│            │ │ renames)│ │   cache)    │ │  meta)  │ │  views)     │
+└────────────┘ └─────────┘ └─────────────┘ └─────────┘ └─────────────┘
+        │          │              │              │              │
+        └──────────┴──────────────┼──────────────┴──────────────┘
+                                  ▼
+                          ┌───────────────┐
+                          │    domain     │
+                          │  (Session,    │
+                          │   Group)      │
+                          └───────────────┘
+                                  ▲
+                ┌─────────────────┼─────────────────┐
+                │                 │                 │
+        ┌───────────────┐ ┌────────────┐  ┌────────────────┐
+        │   claudefs    │ │   procs    │  │     mover      │
+        │ (JSONL parse, │ │ (/proc live│  │ (move + cwd    │
+        │  discover)    │ │  detect)   │  │  rewrite)      │
+        └───────────────┘ └────────────┘  └────────────────┘
+```
+
+- **claudefs** streams JSONL transcripts and produces a `domain.SessionSummary`
+  per file (id, title, model, cwd, token totals, timestamps).
+- **procs** identifies live `claude` processes via `/proc/<pid>/comm` and reads
+  their cwd to flag matching sessions as live.
+- **domain.BuildGroups** clusters sessions by their shallowest ancestor that is
+  itself a session path (so `~/git/yalo/assesment` sessions roll into the
+  `~/git/yalo` group).
+- **statusline** owns a bash script installed into `~/.claude/settings.json`
+  that persists Claude's status-line JSON to a per-session cache file. ctui
+  reads it to display real rate-limit and context percentages.
+- **mover** moves a JSONL between project dirs and rewrites every `cwd` field
+  in every entry so the relocated session sees the new path.
+- **trash** gzip-archives sessions to `~/.cache/ctui/trash/<uuid>/` with a
+  metadata sidecar so they can be restored cleanly.
+- **tui** is the Bubble Tea program: a single `SessionsView` with multiple
+  modes (groups / detail / describe / confirm / trash / move / help) routed
+  through one `App` that owns command mode and Tab completion.
+
+## Caveats
+
+- **Linux only.** Live detection uses `/proc`; the terminal launcher targets
+  X11 / Wayland desktops. macOS and Windows aren't supported.
+- **Real rate-limit numbers require a Claude.ai Pro / Max subscription.**
+  On API-key plans the `rate_limits` field is absent from Claude's
+  status-line JSON and ctui falls back to an estimate (tagged `~est` in the
+  banner) computed from JSONL token totals against the configured cap.
+- **The cap defaults (`220M`, `1B`) are guesses.** Anthropic doesn't publish
+  exact per-plan caps. Tune `limit_5h` and `limit_7d` in `config.toml` to
+  match what you observe.
+- **`ctui statusline install` modifies `~/.claude/settings.json`.** It backs
+  up the previous `statusLine` value to `statusline-backup.json` and the
+  uninstall command restores it. If you manage Claude settings via a
+  dotfile manager, watch for conflicts.
+- **`jq` is required by the statusline script.** Most modern Linux distros
+  have it; the script fails silently if it's missing (Claude's statusline
+  just won't render).
+- **Live sessions are refused for resume / delete / move.** Two `claude`
+  processes writing the same JSONL would corrupt the transcript. If you need
+  to act on a session, close it in Claude first.
+- **Project path encoding is lossy.** A directory like
+  `~/git/yalo/client-context-yalo` (literal hyphens) encodes to the same
+  string format as a slash-separated path. ctui reads the real `cwd` from
+  inside the JSONL when available — but legacy sessions or sessions whose
+  encoded dir was renamed may show the lossy decoded version.
+
+## Development
+
+```bash
+go build ./...           # all packages
+go build -o ctui ./cmd/ctui
+go test ./...            # short tests
+make test                # same
+```
+
+Smoke tests for parsers and stores are gated behind environment variables so
+they don't run by default (they touch the user's real `~/.claude` and
+`~/.cache`).
+
+The TUI is a single Bubble Tea program. New commands plug into
+`internal/tui/app.go::execCommand` (one switch case + a `cmd<Name>` helper).
+New view modes go into `internal/tui/sessions.go` as another `viewMode`
+constant + handler branches.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

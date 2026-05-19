@@ -1,0 +1,40 @@
+# Maintainer: Matias Machado <matias@craftech.io>
+pkgname=ctui-git
+_pkgname=ctui
+pkgver=r1.0000000
+pkgrel=1
+pkgdesc="k9s-style TUI for Claude Code: sessions, rate-limit gauges, project groups"
+arch=('x86_64' 'aarch64')
+url="https://github.com/matiri132/ctui"
+license=('MIT')
+depends=('jq')
+optdepends=(
+  'kitty: terminal launcher target'
+  'alacritty: terminal launcher target'
+  'wezterm: terminal launcher target'
+  'ghostty: terminal launcher target'
+)
+makedepends=('go' 'git')
+provides=('ctui')
+conflicts=('ctui')
+source=("$_pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$_pkgname"
+  printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd "$_pkgname"
+  export CGO_ENABLED=0
+  export GOFLAGS="-mod=readonly -modcacherw -trimpath -buildmode=pie"
+  go build -ldflags="-s -w -linkmode=external" -o ctui ./cmd/ctui
+}
+
+package() {
+  cd "$_pkgname"
+  install -Dm755 ctui      "$pkgdir/usr/bin/ctui"
+  install -Dm644 LICENSE   "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}
