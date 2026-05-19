@@ -7,6 +7,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/mxchxdx/ctui/internal/config"
+	"github.com/mxchxdx/ctui/internal/metadata"
 )
 
 type App struct {
@@ -15,8 +16,8 @@ type App struct {
 	commandBuf  string
 }
 
-func New(cfg config.Config) *App {
-	return &App{sessions: NewSessionsView(cfg)}
+func New(cfg config.Config, meta *metadata.Store) *App {
+	return &App{sessions: NewSessionsView(cfg, meta)}
 }
 
 func (a *App) Init() tea.Cmd {
@@ -45,7 +46,6 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (a *App) updateCommand(msg tea.Msg) (tea.Model, tea.Cmd) {
 	k, ok := msg.(tea.KeyMsg)
 	if !ok {
-		// non-key messages (refresh ticks, loaded data) still flow to subview
 		var cmd tea.Cmd
 		a.sessions, cmd = a.sessions.Update(msg)
 		return a, cmd
@@ -58,10 +58,10 @@ func (a *App) updateCommand(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.commandBuf = ""
 		return a, nil
 	case "enter":
-		cmd := strings.TrimSpace(a.commandBuf)
+		line := strings.TrimSpace(a.commandBuf)
 		a.commandMode = false
 		a.commandBuf = ""
-		return a, a.execCommand(cmd)
+		return a, a.execCommand(line)
 	case "backspace":
 		if a.commandBuf == "" {
 			a.commandMode = false
@@ -81,18 +81,66 @@ func (a *App) updateCommand(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 }
 
-// execCommand dispatches a single typed command. Designed to be extended:
-// add a case here for each new command (e.g. ":agents", ":usage").
-func (a *App) execCommand(name string) tea.Cmd {
-	switch name {
-	case "":
-		return nil
-	case "q", "quit", "exit":
-		return tea.Quit
-	default:
-		a.sessions.SetStatus("unknown command: :" + name)
+// execCommand dispatches a single typed command line ("verb arg arg ...").
+// New commands plug in here.
+func (a *App) execCommand(line string) tea.Cmd {
+	if line == "" {
 		return nil
 	}
+	parts := strings.Fields(line)
+	verb := parts[0]
+	args := parts[1:]
+	switch verb {
+	case "q", "quit", "exit":
+		return tea.Quit
+	case "rename":
+		return a.cmdRename(line, args)
+	case "delete", "del", "rm":
+		return a.cmdDelete()
+	case "trash":
+		return a.sessions.OpenTrash()
+	default:
+		a.sessions.SetStatus("unknown command: :" + verb)
+		return nil
+	}
+}
+
+func (a *App) cmdDelete() tea.Cmd {
+	if err := a.sessions.RequestDelete(); err != nil {
+		a.sessions.SetStatus(err.Error())
+	}
+	return nil
+}
+
+// cmdRename applies a display-name override to the group under the cursor.
+// Takes the raw line so multi-word names ("Yalo Migration") are preserved
+// instead of being collapsed to "Yalo Migration" via Fields() rejoin.
+func (a *App) cmdRename(line string, args []string) tea.Cmd {
+	g := a.sessions.CursorGroup()
+	if g == nil {
+		a.sessions.SetStatus(":rename only works on a project row in :sessions view")
+		return nil
+	}
+	// Strip the verb from the original line to preserve internal spacing.
+	rest := strings.TrimSpace(strings.TrimPrefix(line, "rename"))
+	if rest == "" && len(args) == 0 {
+		a.sessions.SetStatus(":rename <name>  (use empty arg via :rename \"\" to clear)")
+		return nil
+	}
+	// Allow `:rename ""` to clear the override.
+	if rest == `""` || rest == `''` {
+		rest = ""
+	}
+	if err := a.sessions.RenameGroup(g.Path, rest); err != nil {
+		a.sessions.SetStatus("rename failed: " + err.Error())
+		return nil
+	}
+	if rest == "" {
+		a.sessions.SetStatus("cleared override for " + g.Path)
+	} else {
+		a.sessions.SetStatus("renamed " + g.Path + " → " + rest)
+	}
+	return nil
 }
 
 var commandPromptStyle = lipgloss.NewStyle().

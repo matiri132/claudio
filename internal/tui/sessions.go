@@ -13,9 +13,11 @@ import (
 	"github.com/mxchxdx/ctui/internal/claudefs"
 	"github.com/mxchxdx/ctui/internal/config"
 	"github.com/mxchxdx/ctui/internal/domain"
+	"github.com/mxchxdx/ctui/internal/metadata"
 	"github.com/mxchxdx/ctui/internal/pathutil"
 	"github.com/mxchxdx/ctui/internal/procs"
 	"github.com/mxchxdx/ctui/internal/terminal"
+	"github.com/mxchxdx/ctui/internal/trash"
 )
 
 type sessionsLoadedMsg struct {
@@ -23,10 +25,26 @@ type sessionsLoadedMsg struct {
 	err    error
 }
 
+type trashLoadedMsg struct {
+	entries []trash.Entry
+	err     error
+}
+
 type refreshTickMsg struct{}
 
 type resumeMsg struct {
 	sessionID string
+	err       error
+}
+
+type deleteResultMsg struct {
+	sessionID string
+	err       error
+}
+
+type restoreResultMsg struct {
+	sessionID string
+	destPath  string
 	err       error
 }
 
@@ -37,6 +55,9 @@ const (
 	modeDetail
 	modeDescribeGroup
 	modeDescribeSession
+	modeConfirmDelete
+	modeTrash
+	modeConfirmRestore
 )
 
 var (
@@ -56,10 +77,15 @@ var (
 			Bold(true).
 			Foreground(lipgloss.Color("212")).
 			MarginBottom(1)
+	cardWarn = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(lipgloss.Color("214")).
+			MarginBottom(1)
 )
 
 type SessionsView struct {
 	cfg              config.Config
+	meta             *metadata.Store
 	table            table.Model
 	groups           []domain.Group
 	selected         *domain.Group
@@ -67,24 +93,97 @@ type SessionsView struct {
 	returnTo         viewMode
 	describedGroup   *domain.Group
 	describedSession *domain.SessionSummary
+	pendingDelete    *domain.SessionSummary
+	pendingRestore   *trash.Entry
+	trashEntries     []trash.Entry
 	lastBuiltMode    viewMode
 	tableInitialized bool
 	cursorGroupPath  string
 	cursorSessionID  string
+	cursorTrashID    string
 	width            int
 	height           int
 	statusLine       string
 	err              error
 }
 
-func NewSessionsView(cfg config.Config) *SessionsView {
-	v := &SessionsView{cfg: cfg, statusLine: "loading…"}
+func NewSessionsView(cfg config.Config, meta *metadata.Store) *SessionsView {
+	v := &SessionsView{cfg: cfg, meta: meta, statusLine: "loading…"}
 	v.rebuildTable()
 	return v
 }
 
 func (v *SessionsView) Init() tea.Cmd {
 	return tea.Batch(loadSessionsCmd(), tickCmd())
+}
+
+// CursorGroup returns the group currently under the cursor in groups mode,
+// or nil if the cursor isn't on a group row.
+func (v *SessionsView) CursorGroup() *domain.Group {
+	if v.mode != modeGroups {
+		return nil
+	}
+	idx := v.table.Cursor()
+	if idx < 0 || idx >= len(v.groups) {
+		return nil
+	}
+	return &v.groups[idx]
+}
+
+// CursorSession returns the session under the cursor when we're in a session-
+// oriented mode (detail or describe-session). Used by command dispatchers
+// that need a session target (`:delete`).
+func (v *SessionsView) CursorSession() *domain.SessionSummary {
+	switch v.mode {
+	case modeDescribeSession:
+		return v.describedSession
+	case modeDetail:
+		if v.selected == nil {
+			return nil
+		}
+		idx := v.table.Cursor()
+		if idx < 0 || idx >= len(v.selected.Sessions) {
+			return nil
+		}
+		return &v.selected.Sessions[idx]
+	}
+	return nil
+}
+
+func (v *SessionsView) RenameGroup(path, name string) error {
+	if v.meta == nil {
+		return nil
+	}
+	if err := v.meta.SetName(path, name); err != nil {
+		return err
+	}
+	v.rebuildTable()
+	return nil
+}
+
+// RequestDelete validates the session under the cursor and opens the
+// confirm-delete modal. Returns an error message suitable for the status
+// line if the request is rejected (no cursor, live session, etc.).
+func (v *SessionsView) RequestDelete() error {
+	s := v.CursorSession()
+	if s == nil {
+		return fmt.Errorf(":delete needs a session row (in detail or describe view)")
+	}
+	if s.Live {
+		return fmt.Errorf("session is live (pid %d) — refusing to delete", s.LivePID)
+	}
+	v.pendingDelete = s
+	v.returnTo = modeDetail
+	v.mode = modeConfirmDelete
+	return nil
+}
+
+// OpenTrash switches to the trash view and triggers a load.
+func (v *SessionsView) OpenTrash() tea.Cmd {
+	v.mode = modeTrash
+	v.statusLine = "loading trash…"
+	v.rebuildTable()
+	return loadTrashCmd()
 }
 
 func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
@@ -96,14 +195,35 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 	case tea.KeyMsg:
 		switch m.String() {
 		case "r":
-			v.statusLine = "refreshing…"
-			return v, loadSessionsCmd()
-		case "enter":
+			return v, v.refreshCmd()
+		case "enter", "l":
 			return v, v.handleEnter()
 		case "d":
 			v.handleDescribe()
 			return v, nil
-		case "esc", "backspace":
+		case "j", "k":
+			// vim-style nav only does something when a table is in focus;
+			// the arrow keys are handled through table.Update at the bottom
+			// of this function.
+			if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash {
+				if m.String() == "j" {
+					v.table.MoveDown(1)
+				} else {
+					v.table.MoveUp(1)
+				}
+				v.captureCursor()
+			}
+			return v, nil
+		case "y":
+			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore {
+				return v, v.handleYes()
+			}
+		case "n":
+			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore {
+				v.handleBack()
+				return v, nil
+			}
+		case "esc", "backspace", "h":
 			v.handleBack()
 			return v, nil
 		}
@@ -121,7 +241,6 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				v.describedSession = nil
 			}
 		}
-		// Refresh the described session reference if still present.
 		if v.mode == modeDescribeSession && v.describedSession != nil && v.selected != nil {
 			fresh := findSession(v.selected.Sessions, v.describedSession.ID)
 			if fresh != nil {
@@ -136,8 +255,24 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		}
 		v.rebuildTable()
 		live := countLive(m.groups)
-		v.statusLine = fmt.Sprintf("%d groups • %d sessions • %d live • %s",
-			len(m.groups), countSessions(m.groups), live, time.Now().Format("15:04:05"))
+		if v.err == nil {
+			v.statusLine = fmt.Sprintf("%d groups • %d sessions • %d live • %s",
+				len(m.groups), countSessions(m.groups), live, time.Now().Format("15:04:05"))
+		}
+	case trashLoadedMsg:
+		v.err = m.err
+		v.trashEntries = m.entries
+		// If the pending-restore reference no longer exists in the trash, drop it.
+		if v.pendingRestore != nil && findTrashEntry(m.entries, v.pendingRestore.SessionID) == nil {
+			v.pendingRestore = nil
+			if v.mode == modeConfirmRestore {
+				v.mode = modeTrash
+			}
+		}
+		v.rebuildTable()
+		if v.err == nil {
+			v.statusLine = fmt.Sprintf("%d in trash • %s", len(m.entries), time.Now().Format("15:04:05"))
+		}
 	case resumeMsg:
 		if m.err != nil {
 			v.statusLine = "resume failed: " + m.err.Error()
@@ -148,17 +283,46 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			}
 			v.statusLine = "spawned " + short + " • log: " + pathutil.Display(terminal.LogPath())
 		}
+	case deleteResultMsg:
+		if m.err != nil {
+			v.statusLine = "delete failed: " + m.err.Error()
+			v.mode = modeDetail
+		} else {
+			v.statusLine = "deleted → " + pathutil.Display(trash.Root()+"/"+m.sessionID)
+			v.mode = modeDetail
+		}
+		v.pendingDelete = nil
+		return v, loadSessionsCmd()
+	case restoreResultMsg:
+		if m.err != nil {
+			v.statusLine = "restore failed: " + m.err.Error()
+			v.mode = modeTrash
+		} else {
+			v.statusLine = "restored → " + pathutil.Display(m.destPath)
+			v.mode = modeTrash
+		}
+		v.pendingRestore = nil
+		return v, loadTrashCmd()
 	case refreshTickMsg:
-		return v, tea.Batch(loadSessionsCmd(), tickCmd())
+		return v, tea.Batch(v.refreshCmd(), tickCmd())
 	}
-	// Only feed the table updates when we're rendering a table view.
-	if v.mode == modeGroups || v.mode == modeDetail {
+	// Only route key/mouse events to the table when a table is being rendered.
+	if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash {
 		var cmd tea.Cmd
 		v.table, cmd = v.table.Update(msg)
 		v.captureCursor()
 		return v, cmd
 	}
 	return v, nil
+}
+
+func (v *SessionsView) refreshCmd() tea.Cmd {
+	if v.mode == modeTrash || v.mode == modeConfirmRestore {
+		v.statusLine = "refreshing…"
+		return loadTrashCmd()
+	}
+	v.statusLine = "refreshing…"
+	return loadSessionsCmd()
 }
 
 func (v *SessionsView) handleEnter() tea.Cmd {
@@ -176,10 +340,10 @@ func (v *SessionsView) handleEnter() tea.Cmd {
 		v.cursorSessionID = ""
 		v.rebuildTable()
 		return nil
-	case modeDetail:
+	case modeDetail, modeDescribeSession:
 		return v.spawnSelected()
-	case modeDescribeSession:
-		return v.spawnSelected()
+	case modeTrash:
+		return v.requestRestore()
 	}
 	return nil
 }
@@ -208,6 +372,42 @@ func (v *SessionsView) spawnSelected() tea.Cmd {
 	}
 	v.statusLine = "spawning…"
 	return resumeCmd(v.cfg, cwd, s.ID)
+}
+
+func (v *SessionsView) requestRestore() tea.Cmd {
+	if len(v.trashEntries) == 0 {
+		return nil
+	}
+	idx := v.table.Cursor()
+	if idx < 0 || idx >= len(v.trashEntries) {
+		return nil
+	}
+	v.pendingRestore = &v.trashEntries[idx]
+	v.returnTo = modeTrash
+	v.mode = modeConfirmRestore
+	return nil
+}
+
+func (v *SessionsView) handleYes() tea.Cmd {
+	switch v.mode {
+	case modeConfirmDelete:
+		if v.pendingDelete == nil {
+			v.mode = modeDetail
+			return nil
+		}
+		s := *v.pendingDelete
+		v.statusLine = "deleting…"
+		return deleteSessionCmd(s)
+	case modeConfirmRestore:
+		if v.pendingRestore == nil {
+			v.mode = modeTrash
+			return nil
+		}
+		id := v.pendingRestore.SessionID
+		v.statusLine = "restoring…"
+		return restoreTrashCmd(id)
+	}
+	return nil
 }
 
 func (v *SessionsView) handleDescribe() {
@@ -243,6 +443,16 @@ func (v *SessionsView) handleBack() {
 		v.mode = v.returnTo
 		v.describedGroup = nil
 		v.describedSession = nil
+	case modeConfirmDelete:
+		v.mode = modeDetail
+		v.pendingDelete = nil
+	case modeConfirmRestore:
+		v.mode = modeTrash
+		v.pendingRestore = nil
+	case modeTrash:
+		v.mode = modeGroups
+		v.statusLine = ""
+		v.rebuildTable()
 	case modeDetail:
 		v.mode = modeGroups
 		v.selected = nil
@@ -250,9 +460,6 @@ func (v *SessionsView) handleBack() {
 	}
 }
 
-// ContentView returns the view content WITHOUT the footer (help line). The
-// App composes the footer separately so it can swap in the command prompt
-// when the user is typing a `:command`.
 func (v *SessionsView) ContentView() string {
 	header, body := v.headerAndBody()
 	status := lipgloss.NewStyle().Faint(true).Render(v.statusLine)
@@ -263,23 +470,24 @@ func (v *SessionsView) ContentView() string {
 	return strings.Join([]string{header, body, status}, "\n")
 }
 
-// HelpLine returns the keybinding hints for the current mode.
 func (v *SessionsView) HelpLine() string {
 	switch v.mode {
 	case modeGroups:
-		return renderHelp("[↵] open • [d] describe • [r] refresh • [:] cmd • [↑/↓] navigate")
+		return renderHelp("[↵/l] open • [d] describe • [r] refresh • [:] cmd • [↑↓/jk] nav")
 	case modeDetail:
-		return renderHelp("[↵] resume • [d] describe • [esc] back • [r] refresh • [:] cmd  •  ● live (resume blocked)")
+		return renderHelp("[↵/l] resume • [d] describe • [esc/h] back • [r] refresh • [:] cmd  •  ● live (resume blocked)")
 	case modeDescribeGroup:
-		return renderHelp("[esc] back • [:] cmd")
+		return renderHelp("[esc/h] back • [:] cmd")
 	case modeDescribeSession:
-		return renderHelp("[↵] resume • [esc] back • [:] cmd  •  ● live (resume blocked)")
+		return renderHelp("[↵/l] resume • [esc/h] back • [:] cmd  •  ● live (resume blocked)")
+	case modeConfirmDelete, modeConfirmRestore:
+		return renderHelp("[y] confirm • [n / esc / h] cancel")
+	case modeTrash:
+		return renderHelp("[↵/l] restore • [esc/h] back • [r] refresh • [:] cmd • [↑↓/jk] nav")
 	}
 	return ""
 }
 
-// SetStatus replaces the status-line text. Used by the App to surface
-// command-mode feedback (e.g. unknown commands).
 func (v *SessionsView) SetStatus(s string) {
 	v.statusLine = s
 }
@@ -298,6 +506,12 @@ func (v *SessionsView) headerAndBody() (string, string) {
 		return renderHeader("ctui  ▸  :describe group"), v.renderGroupCard()
 	case modeDescribeSession:
 		return renderHeader("ctui  ▸  :describe session"), v.renderSessionCard()
+	case modeConfirmDelete:
+		return renderHeader("ctui  ▸  :delete (confirm)"), v.renderConfirmDeleteCard()
+	case modeTrash:
+		return renderHeader("ctui  ▸  :trash"), v.table.View()
+	case modeConfirmRestore:
+		return renderHeader("ctui  ▸  :trash  ▸  restore (confirm)"), v.renderConfirmRestoreCard()
 	}
 	return "", ""
 }
@@ -315,9 +529,21 @@ func (v *SessionsView) renderGroupCard() string {
 	if g == nil {
 		return "(no group selected)"
 	}
+	auto := pathutil.FriendlyName(g.Path)
+	displayName := auto
+	hasOverride := false
+	if v.meta != nil {
+		displayName = v.meta.DisplayName(g.Path, auto)
+		hasOverride = v.meta.HasOverride(g.Path)
+	}
 	rows := []string{
 		cardTitle.Render("Project"),
-		labelLine("Name:", pathutil.FriendlyName(g.Path)),
+		labelLine("Name:", displayName),
+	}
+	if hasOverride {
+		rows = append(rows, labelLine("Auto Name:", auto))
+	}
+	rows = append(rows,
 		labelLine("Working Dir:", g.Path),
 		labelLine("Sessions:", fmt.Sprintf("%d", len(g.Sessions))),
 		labelLine("Live Sessions:", fmt.Sprintf("%d", g.LiveSessions)),
@@ -326,7 +552,7 @@ func (v *SessionsView) renderGroupCard() string {
 		labelLine("Last Activity:", fmt.Sprintf("%s (%s ago)",
 			g.LastActivity.Format("2006-01-02 15:04:05"),
 			humanAge(time.Since(g.LastActivity)))),
-	}
+	)
 	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
 }
 
@@ -359,6 +585,47 @@ func (v *SessionsView) renderSessionCard() string {
 		labelLine("Total Tokens:", fmt.Sprintf("%d (%s)", s.TotalTokens(), humanInt(s.TotalTokens()))),
 		labelLine("Transcript:", pathutil.Display(s.FilePath)),
 		labelLine("File Size:", humanBytes(s.SizeBytes)),
+	}
+	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
+}
+
+func (v *SessionsView) renderConfirmDeleteCard() string {
+	s := v.pendingDelete
+	if s == nil {
+		return "(no session pending)"
+	}
+	dest := pathutil.Display(trash.Root() + "/" + s.ID + "/")
+	rows := []string{
+		cardWarn.Render("Confirm delete"),
+		labelLine("Session:", s.Title),
+		labelLine("Working Dir:", s.DisplayPath()),
+		labelLine("Turns:", fmt.Sprintf("%d", s.Turns)),
+		labelLine("Tokens:", humanInt(s.TotalTokens())),
+		labelLine("Size:", humanBytes(s.SizeBytes)),
+		"",
+		cardValue.Render("Will move (gzipped) to "+dest),
+		cardValue.Render("Recoverable from :trash"),
+	}
+	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
+}
+
+func (v *SessionsView) renderConfirmRestoreCard() string {
+	e := v.pendingRestore
+	if e == nil {
+		return "(no entry pending)"
+	}
+	rows := []string{
+		cardTitle.Render("Confirm restore"),
+		labelLine("Session:", e.Title),
+		labelLine("Working Dir:", pathutil.Display(e.Cwd)),
+		labelLine("Model:", emptyDash(e.Model)),
+		labelLine("Turns:", fmt.Sprintf("%d", e.Turns)),
+		labelLine("Size:", humanBytes(e.SizeBytes)),
+		labelLine("Deleted:", fmt.Sprintf("%s (%s ago)",
+			e.DeletedAt.Format("2006-01-02 15:04:05"),
+			humanAge(time.Since(e.DeletedAt)))),
+		"",
+		cardValue.Render("Will restore to " + pathutil.Display(e.OriginalPath)),
 	}
 	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
 }
@@ -418,16 +685,17 @@ func (v *SessionsView) rebuildTable() {
 	switch v.mode {
 	case modeGroups, modeDescribeGroup:
 		cols = groupColumns()
-		rows = groupRows(v.groups)
-	case modeDetail, modeDescribeSession:
+		rows = v.groupRows()
+	case modeDetail, modeDescribeSession, modeConfirmDelete:
 		cols = detailColumns()
 		if v.selected != nil {
 			rows = detailRows(v.selected.Sessions)
 		}
+	case modeTrash, modeConfirmRestore:
+		cols = trashColumns()
+		rows = v.trashRows()
 	}
 
-	// Only recreate the table when the column layout actually changes.
-	// Detail and describe-session share columns; groups and describe-group share columns.
 	layoutKey := columnLayoutKey(v.mode)
 	prevKey := columnLayoutKey(v.lastBuiltMode)
 	if !v.tableInitialized || layoutKey != prevKey {
@@ -458,14 +726,14 @@ func (v *SessionsView) rebuildTable() {
 	v.restoreCursor()
 }
 
-// columnLayoutKey groups modes that share the same column layout so we can
-// preserve the table model (and cursor) across compatible mode switches.
 func columnLayoutKey(m viewMode) int {
 	switch m {
 	case modeGroups, modeDescribeGroup:
 		return 1
-	case modeDetail, modeDescribeSession:
+	case modeDetail, modeDescribeSession, modeConfirmDelete:
 		return 2
+	case modeTrash, modeConfirmRestore:
+		return 3
 	}
 	return 0
 }
@@ -487,6 +755,10 @@ func (v *SessionsView) captureCursor() {
 		if v.selected != nil && idx < len(v.selected.Sessions) {
 			v.cursorSessionID = v.selected.Sessions[idx].ID
 		}
+	case modeTrash:
+		if idx < len(v.trashEntries) {
+			v.cursorTrashID = v.trashEntries[idx].SessionID
+		}
 	}
 }
 
@@ -502,12 +774,22 @@ func (v *SessionsView) restoreCursor() {
 				return
 			}
 		}
-	case modeDetail, modeDescribeSession:
+	case modeDetail, modeDescribeSession, modeConfirmDelete:
 		if v.cursorSessionID == "" || v.selected == nil {
 			return
 		}
 		for i, s := range v.selected.Sessions {
 			if s.ID == v.cursorSessionID {
+				v.table.SetCursor(i)
+				return
+			}
+		}
+	case modeTrash, modeConfirmRestore:
+		if v.cursorTrashID == "" {
+			return
+		}
+		for i, e := range v.trashEntries {
+			if e.SessionID == v.cursorTrashID {
 				v.table.SetCursor(i)
 				return
 			}
@@ -527,9 +809,9 @@ func groupColumns() []table.Column {
 	}
 }
 
-func groupRows(gs []domain.Group) []table.Row {
-	rows := make([]table.Row, 0, len(gs))
-	for _, g := range gs {
+func (v *SessionsView) groupRows() []table.Row {
+	rows := make([]table.Row, 0, len(v.groups))
+	for _, g := range v.groups {
 		marker := " "
 		if g.LiveSessions > 0 {
 			marker = liveDot
@@ -538,9 +820,13 @@ func groupRows(gs []domain.Group) []table.Row {
 		if g.LiveSessions > 0 {
 			sessions = liveText.Render(fmt.Sprintf("%d/%d", g.LiveSessions, len(g.Sessions)))
 		}
+		name := pathutil.FriendlyName(g.Path)
+		if v.meta != nil {
+			name = v.meta.DisplayName(g.Path, name)
+		}
 		rows = append(rows, table.Row{
 			marker,
-			truncate(pathutil.FriendlyName(g.Path), 19),
+			truncate(name, 19),
 			truncate(pathutil.Display(g.Path), 37),
 			sessions,
 			fmt.Sprintf("%d", g.TotalTurns),
@@ -585,8 +871,32 @@ func detailRows(ss []domain.SessionSummary) []table.Row {
 	return rows
 }
 
-// shortModel strips the "claude-" prefix and any trailing date suffix so the
-// MODEL column stays readable. "claude-haiku-4-5-20251001" -> "haiku-4-5".
+func trashColumns() []table.Column {
+	return []table.Column{
+		{Title: "TITLE", Width: 38},
+		{Title: "PROJECT", Width: 18},
+		{Title: "WORKING DIR", Width: 30},
+		{Title: "MODEL", Width: 18},
+		{Title: "SIZE", Width: 9},
+		{Title: "DELETED", Width: 8},
+	}
+}
+
+func (v *SessionsView) trashRows() []table.Row {
+	rows := make([]table.Row, 0, len(v.trashEntries))
+	for _, e := range v.trashEntries {
+		rows = append(rows, table.Row{
+			truncate(e.Title, 37),
+			truncate(pathutil.FriendlyName(e.Cwd), 17),
+			truncate(pathutil.Display(e.Cwd), 29),
+			truncate(shortModel(e.Model), 17),
+			humanBytes(e.SizeBytes),
+			humanAge(time.Since(e.DeletedAt)),
+		})
+	}
+	return rows
+}
+
 func shortModel(m string) string {
 	m = strings.TrimPrefix(m, "claude-")
 	parts := strings.Split(m, "-")
@@ -634,9 +944,13 @@ func loadSessionsCmd() tea.Cmd {
 	}
 }
 
-// markLive flags sessions whose cwd matches a running claude process.
-// If a cwd has N processes, the N most-recently-active sessions at that cwd
-// are flagged (covers running multiple claude instances in the same dir).
+func loadTrashCmd() tea.Cmd {
+	return func() tea.Msg {
+		entries, err := trash.List()
+		return trashLoadedMsg{entries: entries, err: err}
+	}
+}
+
 func markLive(sessions []domain.SessionSummary, live []procs.LiveProcess) {
 	pidsByCwd := map[string][]int{}
 	for _, p := range live {
@@ -670,6 +984,20 @@ func resumeCmd(cfg config.Config, cwd, sessionID string) tea.Cmd {
 	}
 }
 
+func deleteSessionCmd(s domain.SessionSummary) tea.Cmd {
+	return func() tea.Msg {
+		_, err := trash.Send(s)
+		return deleteResultMsg{sessionID: s.ID, err: err}
+	}
+}
+
+func restoreTrashCmd(sessionID string) tea.Cmd {
+	return func() tea.Msg {
+		dest, err := trash.Restore(sessionID)
+		return restoreResultMsg{sessionID: sessionID, destPath: dest, err: err}
+	}
+}
+
 func tickCmd() tea.Cmd {
 	return tea.Tick(5*time.Second, func(time.Time) tea.Msg { return refreshTickMsg{} })
 }
@@ -687,6 +1015,15 @@ func findSession(ss []domain.SessionSummary, id string) *domain.SessionSummary {
 	for i := range ss {
 		if ss[i].ID == id {
 			return &ss[i]
+		}
+	}
+	return nil
+}
+
+func findTrashEntry(es []trash.Entry, id string) *trash.Entry {
+	for i := range es {
+		if es[i].SessionID == id {
+			return &es[i]
 		}
 	}
 	return nil

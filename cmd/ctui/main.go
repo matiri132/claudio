@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/mxchxdx/ctui/internal/config"
+	"github.com/mxchxdx/ctui/internal/metadata"
 	"github.com/mxchxdx/ctui/internal/terminal"
 	"github.com/mxchxdx/ctui/internal/tui"
 )
@@ -39,8 +40,12 @@ func main() {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintln(os.Stderr, "ctui: warning loading config:", err)
 	}
+	meta, err := metadata.Load()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ctui: warning loading project metadata:", err)
+	}
 
-	p := tea.NewProgram(tui.New(cfg), tea.WithAltScreen())
+	p := tea.NewProgram(tui.New(cfg, meta), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "ctui:", err)
 		os.Exit(1)
