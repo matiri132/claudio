@@ -72,6 +72,9 @@ func (a *App) updateCommand(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case "space":
 		a.commandBuf += " "
 		return a, nil
+	case "tab":
+		a.tryComplete()
+		return a, nil
 	default:
 		s := k.String()
 		if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
@@ -79,6 +82,58 @@ func (a *App) updateCommand(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, nil
 	}
+}
+
+// tryComplete advances the command buffer by replacing a partial group name
+// argument with the longest unambiguous prefix among existing user-groups.
+// Triggers on commands of the form `:group <verb> <partial...>`.
+func (a *App) tryComplete() {
+	type spec struct{ prefix string }
+	prefixes := []spec{
+		{"group add "},
+		{"group rm "},
+		{"group remove "},
+		{"group delete "},
+	}
+	for _, s := range prefixes {
+		if !strings.HasPrefix(a.commandBuf, s.prefix) {
+			continue
+		}
+		partial := a.commandBuf[len(s.prefix):]
+		names := a.sessions.GroupNames()
+		var matches []string
+		lower := strings.ToLower(partial)
+		for _, n := range names {
+			if strings.HasPrefix(strings.ToLower(n), lower) {
+				matches = append(matches, n)
+			}
+		}
+		if len(matches) == 0 {
+			return
+		}
+		common := longestCommonPrefix(matches)
+		if common == partial {
+			return
+		}
+		a.commandBuf = s.prefix + common
+		return
+	}
+}
+
+func longestCommonPrefix(ss []string) string {
+	if len(ss) == 0 {
+		return ""
+	}
+	prefix := ss[0]
+	for _, s := range ss[1:] {
+		for !strings.HasPrefix(s, prefix) {
+			if prefix == "" {
+				return ""
+			}
+			prefix = prefix[:len(prefix)-1]
+		}
+	}
+	return prefix
 }
 
 // execCommand dispatches a single typed command line ("verb arg arg ...").
@@ -99,17 +154,77 @@ func (a *App) execCommand(line string) tea.Cmd {
 		return a.cmdDelete()
 	case "trash":
 		return a.sessions.OpenTrash()
+	case "move", "mv":
+		return a.cmdMove()
+	case "group":
+		return a.cmdGroup(line)
 	default:
-		a.sessions.SetStatus("unknown command: :" + verb)
+		a.sessions.Warn("unknown command: :" + verb)
 		return nil
 	}
 }
 
-func (a *App) cmdDelete() tea.Cmd {
-	if err := a.sessions.RequestDelete(); err != nil {
-		a.sessions.SetStatus(err.Error())
+// cmdGroup handles `:group <subverb> <name>` where <name> may contain spaces.
+// We split off the verb manually rather than relying on strings.Fields so the
+// full remaining text (group names like "Clientes Craftech") is preserved.
+func (a *App) cmdGroup(line string) tea.Cmd {
+	rest := strings.TrimSpace(strings.TrimPrefix(line, "group"))
+	if rest == "" {
+		a.sessions.Warn(":group <create|add|rm> <name>")
+		return nil
+	}
+	parts := strings.SplitN(rest, " ", 2)
+	subVerb := parts[0]
+	var name string
+	if len(parts) == 2 {
+		name = strings.TrimSpace(parts[1])
+	}
+	switch subVerb {
+	case "create":
+		if name == "" {
+			a.sessions.Warn(":group create <name>")
+			return nil
+		}
+		a.sessions.CreateUserGroup(name)
+	case "add":
+		if name == "" {
+			a.sessions.Warn(":group add <name>  (tab completes existing groups)")
+			return nil
+		}
+		a.sessions.AddCursorToGroup(name)
+	case "rm", "remove":
+		if name == "" {
+			a.sessions.Warn(":group rm <name>")
+			return nil
+		}
+		a.sessions.RemoveCursorFromGroup(name)
+	case "delete", "del":
+		if name == "" {
+			a.sessions.Warn(":group delete <name>")
+			return nil
+		}
+		a.sessions.RequestGroupDelete(name)
+	default:
+		a.sessions.Warn("unknown :group sub-command: " + subVerb)
 	}
 	return nil
+}
+
+func (a *App) cmdDelete() tea.Cmd {
+	if err := a.sessions.RequestDelete(); err != nil {
+		// Live-session refusals are warnings; missing-row is also a warning.
+		a.sessions.Warn(err.Error())
+	}
+	return nil
+}
+
+func (a *App) cmdMove() tea.Cmd {
+	cmd, err := a.sessions.RequestMove()
+	if err != nil {
+		a.sessions.Warn(err.Error())
+		return nil
+	}
+	return cmd
 }
 
 // cmdRename applies a display-name override to the group under the cursor.
@@ -118,27 +233,26 @@ func (a *App) cmdDelete() tea.Cmd {
 func (a *App) cmdRename(line string, args []string) tea.Cmd {
 	g := a.sessions.CursorGroup()
 	if g == nil {
-		a.sessions.SetStatus(":rename only works on a project row in :sessions view")
+		a.sessions.Warn(":rename only works on a project row in :sessions view")
 		return nil
 	}
 	// Strip the verb from the original line to preserve internal spacing.
 	rest := strings.TrimSpace(strings.TrimPrefix(line, "rename"))
 	if rest == "" && len(args) == 0 {
-		a.sessions.SetStatus(":rename <name>  (use empty arg via :rename \"\" to clear)")
+		a.sessions.Warn(`:rename <name>  (use :rename "" to clear)`)
 		return nil
 	}
-	// Allow `:rename ""` to clear the override.
 	if rest == `""` || rest == `''` {
 		rest = ""
 	}
 	if err := a.sessions.RenameGroup(g.Path, rest); err != nil {
-		a.sessions.SetStatus("rename failed: " + err.Error())
+		a.sessions.Error("rename failed: " + err.Error())
 		return nil
 	}
 	if rest == "" {
-		a.sessions.SetStatus("cleared override for " + g.Path)
+		a.sessions.Info("cleared override for " + g.Path)
 	} else {
-		a.sessions.SetStatus("renamed " + g.Path + " → " + rest)
+		a.sessions.Info("renamed " + g.Path + " → " + rest)
 	}
 	return nil
 }
@@ -156,5 +270,11 @@ func (a *App) View() string {
 	} else {
 		footer = a.sessions.HelpLine()
 	}
-	return content + "\n" + footer
+	full := content + "\n" + footer
+	// Clip every line to the current viewport width so narrow terminals
+	// truncate horizontally instead of wrapping table rows to multiple lines.
+	if w := a.sessions.Width(); w > 0 {
+		full = ClipLinesToWidth(full, w)
+	}
+	return full
 }

@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -9,11 +11,13 @@ import (
 	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/mxchxdx/ctui/internal/claudefs"
 	"github.com/mxchxdx/ctui/internal/config"
 	"github.com/mxchxdx/ctui/internal/domain"
 	"github.com/mxchxdx/ctui/internal/metadata"
+	"github.com/mxchxdx/ctui/internal/mover"
 	"github.com/mxchxdx/ctui/internal/pathutil"
 	"github.com/mxchxdx/ctui/internal/procs"
 	"github.com/mxchxdx/ctui/internal/terminal"
@@ -31,6 +35,28 @@ type trashLoadedMsg struct {
 }
 
 type refreshTickMsg struct{}
+type toastTickMsg time.Time
+type spinnerTickMsg time.Time
+
+// toastKind categorizes a transient message. Determines color and how long
+// the toast lingers above the status bar before clearing.
+type toastKind int
+
+const (
+	toastInfo toastKind = iota
+	toastWarning
+	toastError
+)
+
+type toast struct {
+	Text   string
+	Kind   toastKind
+	Expiry time.Time
+}
+
+// spinnerFrames are the standard Braille-spinner glyphs used widely in TUIs.
+// Rendered at the right edge of the status bar while a refresh is pending.
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 type resumeMsg struct {
 	sessionID string
@@ -48,6 +74,23 @@ type restoreResultMsg struct {
 	err       error
 }
 
+type moveDirLoadedMsg struct {
+	dir     string
+	entries []moveEntry
+	err     error
+}
+
+type moveResultMsg struct {
+	sessionID string
+	newPath   string
+	err       error
+}
+
+type moveEntry struct {
+	Name string
+	Path string
+}
+
 type viewMode int
 
 const (
@@ -58,12 +101,80 @@ const (
 	modeConfirmDelete
 	modeTrash
 	modeConfirmRestore
+	modeMove
+	modeConfirmMove
+	modeConfirmGroupDelete
+	modeHelp
+)
+
+// asciiLogo is the small ctui banner shown in the top-right of the screen.
+// 4 lines × 22 visible columns, fits a 26-wide bordered box.
+const asciiLogo = `  ___ _____ _   _ ___
+ / __|_   _| | | |_ _|
+| (__  | | | |_| || |
+ \___| |_|  \___/|___|`
+
+var (
+	bannerBoxStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("240")).
+			Padding(0, 1).
+			Height(4)
+	bannerTitleStyle = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(lipgloss.Color("212"))
+	bodyBorderStyle = lipgloss.NewStyle().
+			Border(lipgloss.NormalBorder()).
+			BorderForeground(lipgloss.Color("240"))
+	logoStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("87"))
+)
+
+const moveSelectCurrentRow = "[ use this directory as destination ]"
+
+// rowKind discriminates entries in the groups-view display list.
+type rowKind int
+
+const (
+	rowAutoGroup rowKind = iota
+	rowUserGroup
+)
+
+// userGroupAgg holds the totals aggregated across the auto-groups that
+// belong to a user-defined supergroup.
+type userGroupAgg struct {
+	Name         string
+	Members      []*domain.Group
+	SessionsTot  int
+	LiveSessions int
+	TurnsTot     int
+	TokensTot    int
+	LastActivity time.Time
+}
+
+// displayRow is a single line in the groups view: either an auto-detected
+// project group or a user-defined supergroup container. Auto-groups that
+// belong to at least one user-group are rendered indented beneath each of
+// their containers and don't appear at the top level.
+type displayRow struct {
+	kind      rowKind
+	autoGroup *domain.Group
+	userGroup *userGroupAgg
+	indent    bool
+}
+
+// Plain glyphs used inside table cells. bubbles/table v1 measures column
+// widths with go-runewidth which is not ANSI-aware, so any lipgloss escapes
+// embedded in a cell get sliced mid-sequence and shove the next column out
+// of alignment. Keep cells plain; only style markers when rendering outside
+// the table (help line, describe card).
+const (
+	liveGlyph = "●"
+	idleGlyph = "·"
 )
 
 var (
-	liveDot  = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Render("●")
-	idleDot  = lipgloss.NewStyle().Faint(true).Render("·")
-	liveText = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)
+	liveDot  = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Render(liveGlyph)
+	idleDot  = lipgloss.NewStyle().Faint(true).Render(idleGlyph)
 
 	cardBorder = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
@@ -81,40 +192,77 @@ var (
 			Bold(true).
 			Foreground(lipgloss.Color("214")).
 			MarginBottom(1)
+
+	// moveBorder wraps the directory picker to give it a floating look so
+	// it's visually obvious the user is in a different mode (not just
+	// browsing a list of sessions).
+	moveBorder = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("87")).
+			Padding(0, 1)
 )
 
 type SessionsView struct {
-	cfg              config.Config
-	meta             *metadata.Store
-	table            table.Model
-	groups           []domain.Group
-	selected         *domain.Group
-	mode             viewMode
-	returnTo         viewMode
-	describedGroup   *domain.Group
-	describedSession *domain.SessionSummary
-	pendingDelete    *domain.SessionSummary
-	pendingRestore   *trash.Entry
-	trashEntries     []trash.Entry
-	lastBuiltMode    viewMode
-	tableInitialized bool
-	cursorGroupPath  string
-	cursorSessionID  string
-	cursorTrashID    string
-	width            int
-	height           int
-	statusLine       string
-	err              error
+	cfg                config.Config
+	meta               *metadata.Store
+	table              table.Model
+	groups             []domain.Group
+	selected           *domain.Group
+	mode               viewMode
+	returnTo           viewMode
+	describedGroup     *domain.Group
+	describedSession   *domain.SessionSummary
+	pendingDelete      *domain.SessionSummary
+	pendingRestore     *trash.Entry
+	trashEntries       []trash.Entry
+	pendingMoveSession *domain.SessionSummary
+	pendingMoveDest    string
+	pendingGroupDelete string
+	moveBrowserDir     string
+	moveEntries        []moveEntry
+	moveCreateMode     bool
+	moveCreateBuf      string
+	cursorMoveName     string
+	displayRows        []displayRow
+	expandedGroups     map[string]bool
+	helpReturnTo       viewMode
+	lastBuiltMode      viewMode
+	tableInitialized   bool
+	cursorGroupPath    string
+	cursorUserGroup    string
+	cursorSessionID    string
+	cursorTrashID      string
+	width              int
+	height             int
+	currentToast       *toast
+	refreshing         bool
+	spinnerFrame       int
 }
 
 func NewSessionsView(cfg config.Config, meta *metadata.Store) *SessionsView {
-	v := &SessionsView{cfg: cfg, meta: meta, statusLine: "loading…"}
+	v := &SessionsView{
+		cfg:            cfg,
+		meta:           meta,
+		expandedGroups: map[string]bool{},
+	}
 	v.rebuildTable()
 	return v
 }
 
 func (v *SessionsView) Init() tea.Cmd {
-	return tea.Batch(loadSessionsCmd(), tickCmd())
+	v.refreshing = true
+	return tea.Batch(loadSessionsCmd(), tickCmd(), toastTickCmd(), spinnerTickCmd())
+}
+
+// Info, Warn, Error push a transient toast. Callers don't need to compose
+// commands — a long-running toast tick checks expiry. The latest call wins
+// if multiple toasts are pushed in quick succession.
+func (v *SessionsView) Info(text string)  { v.pushToast(toastInfo, text, 3*time.Second) }
+func (v *SessionsView) Warn(text string)  { v.pushToast(toastWarning, text, 5*time.Second) }
+func (v *SessionsView) Error(text string) { v.pushToast(toastError, text, 7*time.Second) }
+
+func (v *SessionsView) pushToast(kind toastKind, text string, d time.Duration) {
+	v.currentToast = &toast{Text: text, Kind: kind, Expiry: time.Now().Add(d)}
 }
 
 // CursorGroup returns the group currently under the cursor in groups mode,
@@ -124,10 +272,104 @@ func (v *SessionsView) CursorGroup() *domain.Group {
 		return nil
 	}
 	idx := v.table.Cursor()
-	if idx < 0 || idx >= len(v.groups) {
+	if idx < 0 || idx >= len(v.displayRows) {
 		return nil
 	}
-	return &v.groups[idx]
+	dr := v.displayRows[idx]
+	if dr.kind != rowAutoGroup {
+		return nil
+	}
+	return dr.autoGroup
+}
+
+// CursorUserGroup returns the user-group at the cursor (or nil).
+func (v *SessionsView) CursorUserGroup() *userGroupAgg {
+	if v.mode != modeGroups {
+		return nil
+	}
+	idx := v.table.Cursor()
+	if idx < 0 || idx >= len(v.displayRows) {
+		return nil
+	}
+	dr := v.displayRows[idx]
+	if dr.kind != rowUserGroup {
+		return nil
+	}
+	return dr.userGroup
+}
+
+// GroupNames exposes user-group names for `:group <verb> <name>` autocomplete.
+func (v *SessionsView) GroupNames() []string {
+	if v.meta == nil {
+		return nil
+	}
+	return v.meta.GroupNames()
+}
+
+// CreateUserGroup forwards to metadata + emits a feedback toast.
+func (v *SessionsView) CreateUserGroup(name string) {
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return
+	}
+	if err := v.meta.CreateGroup(name); err != nil {
+		v.Error(err.Error())
+		return
+	}
+	v.Info("created group " + name)
+	v.rebuildTable()
+}
+
+// AddCursorToGroup adds the auto-group under the cursor to the named user-group.
+func (v *SessionsView) AddCursorToGroup(name string) {
+	g := v.CursorGroup()
+	if g == nil {
+		v.Warn(":group add needs an auto-group row under the cursor")
+		return
+	}
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return
+	}
+	if err := v.meta.AddToGroup(g.Path, name); err != nil {
+		v.Error(err.Error())
+		return
+	}
+	v.Info("added " + pathutil.FriendlyName(g.Path) + " → " + name)
+	v.rebuildTable()
+}
+
+// RemoveCursorFromGroup is the inverse of AddCursorToGroup.
+func (v *SessionsView) RemoveCursorFromGroup(name string) {
+	g := v.CursorGroup()
+	if g == nil {
+		v.Warn(":group rm needs an auto-group row under the cursor")
+		return
+	}
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return
+	}
+	if err := v.meta.RemoveFromGroup(g.Path, name); err != nil {
+		v.Error(err.Error())
+		return
+	}
+	v.Info("removed " + pathutil.FriendlyName(g.Path) + " from " + name)
+	v.rebuildTable()
+}
+
+// RequestGroupDelete validates the named group and opens the confirm modal.
+func (v *SessionsView) RequestGroupDelete(name string) {
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return
+	}
+	if !v.meta.HasGroup(name) {
+		v.Warn("group does not exist: " + name)
+		return
+	}
+	v.pendingGroupDelete = name
+	v.mode = modeConfirmGroupDelete
 }
 
 // CursorSession returns the session under the cursor when we're in a session-
@@ -181,9 +423,36 @@ func (v *SessionsView) RequestDelete() error {
 // OpenTrash switches to the trash view and triggers a load.
 func (v *SessionsView) OpenTrash() tea.Cmd {
 	v.mode = modeTrash
-	v.statusLine = "loading trash…"
 	v.rebuildTable()
-	return loadTrashCmd()
+	v.refreshing = true
+	return tea.Batch(loadTrashCmd(), spinnerTickCmd())
+}
+
+// RequestMove validates the cursor session and opens the directory picker
+// starting at the parent of the session's current cwd. Returns an error
+// suitable for the status line if the request can't proceed.
+func (v *SessionsView) RequestMove() (tea.Cmd, error) {
+	s := v.CursorSession()
+	if s == nil {
+		return nil, fmt.Errorf(":move needs a session row (in detail or describe view)")
+	}
+	if s.Live {
+		return nil, fmt.Errorf("session is live (pid %d) — refusing to move", s.LivePID)
+	}
+	startDir := filepath.Dir(s.Cwd)
+	if startDir == "" || startDir == "." {
+		startDir = pathutil.Home()
+	}
+	if fi, err := os.Stat(startDir); err != nil || !fi.IsDir() {
+		startDir = pathutil.Home()
+	}
+	v.pendingMoveSession = s
+	v.moveBrowserDir = startDir
+	v.cursorMoveName = ""
+	v.mode = modeMove
+	v.rebuildTable()
+	v.refreshing = true
+	return tea.Batch(loadMoveDirCmd(startDir), spinnerTickCmd()), nil
 }
 
 func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
@@ -191,8 +460,13 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		v.width = m.Width
 		v.height = m.Height
-		v.table.SetHeight(maxInt(5, m.Height-6))
+		v.table.SetHeight(v.tableViewportHeight())
 	case tea.KeyMsg:
+		// In move-browser create-folder sub-state every key is text input or
+		// a control of the prompt. Hand off before the global key switch.
+		if v.mode == modeMove && v.moveCreateMode {
+			return v, v.handleMoveCreateKey(m)
+		}
 		switch m.String() {
 		case "r":
 			return v, v.refreshCmd()
@@ -201,11 +475,22 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		case "d":
 			v.handleDescribe()
 			return v, nil
+		case "c":
+			if v.mode == modeMove {
+				v.moveCreateMode = true
+				v.moveCreateBuf = ""
+				return v, nil
+			}
+		case "?":
+			if v.mode == modeHelp {
+				v.mode = v.helpReturnTo
+			} else {
+				v.helpReturnTo = v.mode
+				v.mode = modeHelp
+			}
+			return v, nil
 		case "j", "k":
-			// vim-style nav only does something when a table is in focus;
-			// the arrow keys are handled through table.Update at the bottom
-			// of this function.
-			if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash {
+			if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash || v.mode == modeMove {
 				if m.String() == "j" {
 					v.table.MoveDown(1)
 				} else {
@@ -215,20 +500,34 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			}
 			return v, nil
 		case "y":
-			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore {
+			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore || v.mode == modeConfirmMove || v.mode == modeConfirmGroupDelete {
 				return v, v.handleYes()
 			}
 		case "n":
-			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore {
+			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore || v.mode == modeConfirmMove || v.mode == modeConfirmGroupDelete {
 				v.handleBack()
 				return v, nil
 			}
-		case "esc", "backspace", "h":
+		case "esc":
+			// `esc` always cancels the whole move flow regardless of depth.
+			if v.mode == modeMove {
+				v.exitMove()
+				return v, nil
+			}
+			v.handleBack()
+			return v, nil
+		case "backspace", "h":
+			if v.mode == modeMove {
+				return v, v.moveGoUp()
+			}
 			v.handleBack()
 			return v, nil
 		}
 	case sessionsLoadedMsg:
-		v.err = m.err
+		v.refreshing = false
+		if m.err != nil {
+			v.Error("load failed: " + m.err.Error())
+		}
 		v.groups = m.groups
 		if v.selected != nil {
 			match := findGroup(m.groups, v.selected.Path)
@@ -254,15 +553,12 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			}
 		}
 		v.rebuildTable()
-		live := countLive(m.groups)
-		if v.err == nil {
-			v.statusLine = fmt.Sprintf("%d groups • %d sessions • %d live • %s",
-				len(m.groups), countSessions(m.groups), live, time.Now().Format("15:04:05"))
-		}
 	case trashLoadedMsg:
-		v.err = m.err
+		v.refreshing = false
+		if m.err != nil {
+			v.Error("load trash failed: " + m.err.Error())
+		}
 		v.trashEntries = m.entries
-		// If the pending-restore reference no longer exists in the trash, drop it.
 		if v.pendingRestore != nil && findTrashEntry(m.entries, v.pendingRestore.SessionID) == nil {
 			v.pendingRestore = nil
 			if v.mode == modeConfirmRestore {
@@ -270,44 +566,75 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			}
 		}
 		v.rebuildTable()
-		if v.err == nil {
-			v.statusLine = fmt.Sprintf("%d in trash • %s", len(m.entries), time.Now().Format("15:04:05"))
-		}
 	case resumeMsg:
 		if m.err != nil {
-			v.statusLine = "resume failed: " + m.err.Error()
+			v.Error("resume failed: " + m.err.Error())
 		} else {
 			short := m.sessionID
 			if len(short) > 8 {
 				short = short[:8]
 			}
-			v.statusLine = "spawned " + short + " • log: " + pathutil.Display(terminal.LogPath())
+			v.Info("spawned " + short + " • log: " + pathutil.Display(terminal.LogPath()))
 		}
 	case deleteResultMsg:
+		v.refreshing = false
 		if m.err != nil {
-			v.statusLine = "delete failed: " + m.err.Error()
-			v.mode = modeDetail
+			v.Error("delete failed: " + m.err.Error())
 		} else {
-			v.statusLine = "deleted → " + pathutil.Display(trash.Root()+"/"+m.sessionID)
-			v.mode = modeDetail
+			v.Info("deleted → " + pathutil.Display(trash.Root()+"/"+m.sessionID))
 		}
+		v.mode = modeDetail
 		v.pendingDelete = nil
-		return v, loadSessionsCmd()
+		v.refreshing = true
+		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
 	case restoreResultMsg:
+		v.refreshing = false
 		if m.err != nil {
-			v.statusLine = "restore failed: " + m.err.Error()
-			v.mode = modeTrash
+			v.Error("restore failed: " + m.err.Error())
 		} else {
-			v.statusLine = "restored → " + pathutil.Display(m.destPath)
-			v.mode = modeTrash
+			v.Info("restored → " + pathutil.Display(m.destPath))
 		}
+		v.mode = modeTrash
 		v.pendingRestore = nil
-		return v, loadTrashCmd()
+		v.refreshing = true
+		return v, tea.Batch(loadTrashCmd(), spinnerTickCmd())
+	case moveDirLoadedMsg:
+		v.refreshing = false
+		if m.err != nil {
+			v.Error("read dir failed: " + m.err.Error())
+		}
+		v.moveBrowserDir = m.dir
+		v.moveEntries = m.entries
+		v.rebuildTable()
+	case moveResultMsg:
+		v.refreshing = false
+		if m.err != nil {
+			v.Error("move failed: " + m.err.Error())
+		} else {
+			v.Info("moved → " + pathutil.Display(m.newPath))
+		}
+		v.pendingMoveSession = nil
+		v.pendingMoveDest = ""
+		v.mode = modeGroups
+		v.selected = nil
+		v.refreshing = true
+		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
+	case toastTickMsg:
+		if v.currentToast != nil && time.Now().After(v.currentToast.Expiry) {
+			v.currentToast = nil
+		}
+		return v, toastTickCmd()
+	case spinnerTickMsg:
+		if v.refreshing {
+			v.spinnerFrame = (v.spinnerFrame + 1) % len(spinnerFrames)
+			return v, spinnerTickCmd()
+		}
+		return v, nil
 	case refreshTickMsg:
 		return v, tea.Batch(v.refreshCmd(), tickCmd())
 	}
 	// Only route key/mouse events to the table when a table is being rendered.
-	if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash {
+	if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash || v.mode == modeMove {
 		var cmd tea.Cmd
 		v.table, cmd = v.table.Update(msg)
 		v.captureCursor()
@@ -316,36 +643,128 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 	return v, nil
 }
 
-func (v *SessionsView) refreshCmd() tea.Cmd {
-	if v.mode == modeTrash || v.mode == modeConfirmRestore {
-		v.statusLine = "refreshing…"
-		return loadTrashCmd()
+// exitMove leaves the move flow entirely, dropping any pending state.
+func (v *SessionsView) exitMove() {
+	v.mode = modeDetail
+	v.pendingMoveSession = nil
+	v.pendingMoveDest = ""
+	v.moveBrowserDir = ""
+	v.moveEntries = nil
+	v.moveCreateMode = false
+	v.moveCreateBuf = ""
+	v.cursorMoveName = ""
+}
+
+func (v *SessionsView) handleMoveCreateKey(k tea.KeyMsg) tea.Cmd {
+	switch k.String() {
+	case "esc":
+		v.moveCreateMode = false
+		v.moveCreateBuf = ""
+		return nil
+	case "enter":
+		return v.commitMoveCreate()
+	case "backspace":
+		if v.moveCreateBuf == "" {
+			v.moveCreateMode = false
+			return nil
+		}
+		v.moveCreateBuf = v.moveCreateBuf[:len(v.moveCreateBuf)-1]
+		return nil
+	case "space":
+		v.moveCreateBuf += " "
+		return nil
+	default:
+		s := k.String()
+		if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
+			v.moveCreateBuf += s
+		}
+		return nil
 	}
-	v.statusLine = "refreshing…"
-	return loadSessionsCmd()
+}
+
+func (v *SessionsView) commitMoveCreate() tea.Cmd {
+	name := strings.TrimSpace(v.moveCreateBuf)
+	v.moveCreateMode = false
+	v.moveCreateBuf = ""
+	if name == "" {
+		v.Warn("folder name is empty")
+		return nil
+	}
+	if strings.ContainsAny(name, "/\x00") {
+		v.Warn("folder name contains invalid characters")
+		return nil
+	}
+	target := filepath.Join(v.moveBrowserDir, name)
+	if err := os.Mkdir(target, 0o755); err != nil {
+		v.Error("create folder failed: " + err.Error())
+		return nil
+	}
+	v.Info("created " + pathutil.Display(target))
+	v.cursorMoveName = name
+	v.refreshing = true
+	return tea.Batch(loadMoveDirCmd(v.moveBrowserDir), spinnerTickCmd())
+}
+
+func (v *SessionsView) refreshCmd() tea.Cmd {
+	v.refreshing = true
+	var loadCmd tea.Cmd
+	if v.mode == modeTrash || v.mode == modeConfirmRestore {
+		loadCmd = loadTrashCmd()
+	} else if v.mode == modeMove {
+		loadCmd = loadMoveDirCmd(v.moveBrowserDir)
+	} else {
+		loadCmd = loadSessionsCmd()
+	}
+	return tea.Batch(loadCmd, spinnerTickCmd())
 }
 
 func (v *SessionsView) handleEnter() tea.Cmd {
 	switch v.mode {
 	case modeGroups:
-		if len(v.groups) == 0 {
+		if len(v.displayRows) == 0 {
 			return nil
 		}
 		idx := v.table.Cursor()
-		if idx < 0 || idx >= len(v.groups) {
+		if idx < 0 || idx >= len(v.displayRows) {
 			return nil
 		}
-		v.selected = &v.groups[idx]
-		v.mode = modeDetail
-		v.cursorSessionID = ""
-		v.rebuildTable()
+		dr := v.displayRows[idx]
+		switch dr.kind {
+		case rowUserGroup:
+			// Toggle expand/collapse and keep the cursor on this row.
+			v.expandedGroups[dr.userGroup.Name] = !v.expandedGroups[dr.userGroup.Name]
+			v.rebuildTable()
+		case rowAutoGroup:
+			v.selected = dr.autoGroup
+			v.mode = modeDetail
+			v.cursorSessionID = ""
+			v.rebuildTable()
+		}
 		return nil
 	case modeDetail, modeDescribeSession:
 		return v.spawnSelected()
 	case modeTrash:
 		return v.requestRestore()
+	case modeMove:
+		return v.handleMoveEnter()
 	}
 	return nil
+}
+
+func (v *SessionsView) handleMoveEnter() tea.Cmd {
+	idx := v.table.Cursor()
+	if idx == 0 {
+		v.pendingMoveDest = v.moveBrowserDir
+		v.mode = modeConfirmMove
+		return nil
+	}
+	entryIdx := idx - 1
+	if entryIdx < 0 || entryIdx >= len(v.moveEntries) {
+		return nil
+	}
+	target := v.moveEntries[entryIdx].Path
+	v.cursorMoveName = ""
+	return loadMoveDirCmd(target)
 }
 
 func (v *SessionsView) spawnSelected() tea.Cmd {
@@ -363,15 +782,15 @@ func (v *SessionsView) spawnSelected() tea.Cmd {
 		return nil
 	}
 	if s.Live {
-		v.statusLine = fmt.Sprintf("session is live (pid %d) — refusing to resume to avoid corrupting transcript", s.LivePID)
+		v.Warn(fmt.Sprintf("session is live (pid %d) — refusing to resume to avoid corrupting transcript", s.LivePID))
 		return nil
 	}
 	cwd := s.Cwd
 	if cwd == "" {
 		cwd = s.ProjectDecoded
 	}
-	v.statusLine = "spawning…"
-	return resumeCmd(v.cfg, cwd, s.ID)
+	v.refreshing = true
+	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID), spinnerTickCmd())
 }
 
 func (v *SessionsView) requestRestore() tea.Cmd {
@@ -396,16 +815,43 @@ func (v *SessionsView) handleYes() tea.Cmd {
 			return nil
 		}
 		s := *v.pendingDelete
-		v.statusLine = "deleting…"
-		return deleteSessionCmd(s)
+		v.refreshing = true
+		return tea.Batch(deleteSessionCmd(s), spinnerTickCmd())
 	case modeConfirmRestore:
 		if v.pendingRestore == nil {
 			v.mode = modeTrash
 			return nil
 		}
 		id := v.pendingRestore.SessionID
-		v.statusLine = "restoring…"
-		return restoreTrashCmd(id)
+		v.refreshing = true
+		return tea.Batch(restoreTrashCmd(id), spinnerTickCmd())
+	case modeConfirmMove:
+		if v.pendingMoveSession == nil || v.pendingMoveDest == "" {
+			v.mode = modeMove
+			return nil
+		}
+		s := *v.pendingMoveSession
+		dest := v.pendingMoveDest
+		v.refreshing = true
+		return tea.Batch(moveSessionCmd(s, dest), spinnerTickCmd())
+	case modeConfirmGroupDelete:
+		name := v.pendingGroupDelete
+		if name == "" || v.meta == nil {
+			v.mode = modeGroups
+			return nil
+		}
+		if err := v.meta.DeleteGroup(name); err != nil {
+			v.Error("delete group failed: " + err.Error())
+		} else {
+			v.Info("deleted group " + name)
+		}
+		if v.cursorUserGroup == name {
+			v.cursorUserGroup = ""
+		}
+		v.pendingGroupDelete = ""
+		v.mode = modeGroups
+		v.rebuildTable()
+		return nil
 	}
 	return nil
 }
@@ -449,28 +895,193 @@ func (v *SessionsView) handleBack() {
 	case modeConfirmRestore:
 		v.mode = modeTrash
 		v.pendingRestore = nil
+	case modeConfirmGroupDelete:
+		v.mode = modeGroups
+		v.pendingGroupDelete = ""
+	case modeHelp:
+		v.mode = v.helpReturnTo
 	case modeTrash:
 		v.mode = modeGroups
-		v.statusLine = ""
 		v.rebuildTable()
 	case modeDetail:
 		v.mode = modeGroups
 		v.selected = nil
 		v.rebuildTable()
+	case modeMove:
+		// `h`/`backspace` in the move browser are handled as moveGoUp at
+		// the call site so they can return a tea.Cmd (load the parent dir).
+		// Reaching this branch means handleBack was called from a path that
+		// doesn't carry a Cmd back; fall through with no state change.
 	}
+}
+
+func (v *SessionsView) moveGoUp() tea.Cmd {
+	parent := filepath.Dir(v.moveBrowserDir)
+	if parent == "" || parent == v.moveBrowserDir {
+		return nil
+	}
+	// Land the cursor on the dir we just came from so it's easy to step back in.
+	v.cursorMoveName = filepath.Base(v.moveBrowserDir)
+	return loadMoveDirCmd(parent)
 }
 
 func (v *SessionsView) ContentView() string {
 	header, body := v.headerAndBody()
-	status := lipgloss.NewStyle().Faint(true).Render(v.statusLine)
-	if v.err != nil {
-		status = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).
-			Render("error: " + v.err.Error())
+	// Modes that render a self-contained card (describe/confirm) shouldn't
+	// also wrap in the outer body box — that would produce nested borders.
+	if v.shouldBoxBody() {
+		body = v.wrapBody(body)
 	}
-	return strings.Join([]string{header, body, status}, "\n")
+	var parts []string
+	if banner := v.renderBanner(); banner != "" {
+		parts = append(parts, banner)
+	}
+	parts = append(parts, header, body)
+	if toast := v.renderToast(); toast != "" {
+		parts = append(parts, toast)
+	}
+	parts = append(parts, v.renderStatusBar())
+	return strings.Join(parts, "\n")
+}
+
+// shouldBoxBody reports whether the current mode renders a flat table body
+// (and therefore benefits from an outer bordered box around it). Card-style
+// modes already have their own borders so we leave them alone.
+func (v *SessionsView) shouldBoxBody() bool {
+	switch v.mode {
+	case modeGroups, modeDetail, modeTrash:
+		return true
+	}
+	return false
+}
+
+// wrapBody draws the bordered box around the main body. We deliberately do
+// NOT pass a Width here so the box hugs its content (the table at its
+// natural width) instead of triggering lipgloss's line-wrapping when the
+// box width would exceed the content. Overflow on narrow terminals is
+// handled at App.View() by per-line clipping; the trade-off is that on a
+// terminal narrower than the table, the right border gets cut off — but
+// rows stay single-line, which is what the user wanted.
+func (v *SessionsView) wrapBody(body string) string {
+	return bodyBorderStyle.Render(body)
+}
+
+// Width exposes the current viewport width so App.View can clip the final
+// composed output to fit narrow terminals without wrapping rows.
+func (v *SessionsView) Width() int { return v.width }
+
+// ClipLinesToWidth truncates each line of s to at most width visual columns,
+// preserving ANSI escape sequences. This is the safety net that prevents
+// long rows / banner boxes from wrapping when the terminal is narrower
+// than the content's natural width.
+func ClipLinesToWidth(s string, width int) string {
+	if width <= 0 {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		if ansi.StringWidth(line) > width {
+			lines[i] = ansi.Truncate(line, width, "")
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// renderBanner produces the top three-box banner (Claude metrics, command
+// cheatsheet, ctui ASCII logo). Skipped on narrow terminals where the
+// three columns would not fit.
+func (v *SessionsView) renderBanner() string {
+	if v.width < 92 {
+		return ""
+	}
+	today, week := v.computeTokenMetrics()
+	metrics := []string{
+		bannerTitleStyle.Render("Claude"),
+		"Tokens (24h):  " + humanInt(today),
+		"Tokens (7d):   " + humanInt(week),
+		"Live sessions: " + fmt.Sprintf("%d", countLive(v.groups)),
+		"Sessions:      " + fmt.Sprintf("%d", countSessions(v.groups)),
+	}
+	cheats := []string{
+		bannerTitleStyle.Render("Cheatsheet"),
+		"  ?              help / all commands",
+		"  :rename <name> rename project",
+		"  :group ...     create / add / rm",
+		"  :q             quit",
+	}
+	logo := []string{
+		bannerTitleStyle.Render("ctui"),
+		logoStyle.Render(asciiLogo),
+	}
+	left := bannerBoxStyle.Width(26).Render(strings.Join(metrics, "\n"))
+	center := bannerBoxStyle.Width(38).Render(strings.Join(cheats, "\n"))
+	right := bannerBoxStyle.Width(28).Render(strings.Join(logo, "\n"))
+	return lipgloss.JoinHorizontal(lipgloss.Top, left, center, right)
+}
+
+// computeTokenMetrics aggregates token totals across sessions active in the
+// last 24h and 7d. This is an approximation — exact per-turn timestamps
+// would require parser changes — but the result tracks usage well enough
+// for a banner readout.
+func (v *SessionsView) computeTokenMetrics() (today, week int) {
+	now := time.Now()
+	todayCutoff := now.Add(-24 * time.Hour)
+	weekCutoff := now.Add(-7 * 24 * time.Hour)
+	for _, g := range v.groups {
+		for _, s := range g.Sessions {
+			if s.LastActivity.After(weekCutoff) {
+				week += s.TotalTokens()
+				if s.LastActivity.After(todayCutoff) {
+					today += s.TotalTokens()
+				}
+			}
+		}
+	}
+	return today, week
+}
+
+func (v *SessionsView) renderToast() string {
+	if v.currentToast == nil || time.Now().After(v.currentToast.Expiry) {
+		return ""
+	}
+	var style lipgloss.Style
+	switch v.currentToast.Kind {
+	case toastError:
+		style = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
+	case toastWarning:
+		style = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
+	default:
+		style = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
+	}
+	return style.Render(v.currentToast.Text)
+}
+
+func (v *SessionsView) renderStatusBar() string {
+	var text string
+	switch v.mode {
+	case modeTrash, modeConfirmRestore:
+		text = fmt.Sprintf("%d in trash", len(v.trashEntries))
+	case modeMove, modeConfirmMove:
+		text = fmt.Sprintf("%d dirs • %s", len(v.moveEntries), pathutil.Display(v.moveBrowserDir))
+	default:
+		text = fmt.Sprintf("%d groups • %d sessions • %d live",
+			len(v.groups), countSessions(v.groups), countLive(v.groups))
+	}
+	base := lipgloss.NewStyle().Faint(true).Render(text)
+	if v.refreshing {
+		spin := lipgloss.NewStyle().Foreground(lipgloss.Color("220")).
+			Render(spinnerFrames[v.spinnerFrame])
+		return base + "    " + spin
+	}
+	return base
 }
 
 func (v *SessionsView) HelpLine() string {
+	if v.mode == modeMove && v.moveCreateMode {
+		cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
+		prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render("new folder: ")
+		return prompt + v.moveCreateBuf + cursor
+	}
 	switch v.mode {
 	case modeGroups:
 		return renderHelp("[↵/l] open • [d] describe • [r] refresh • [:] cmd • [↑↓/jk] nav")
@@ -480,16 +1091,24 @@ func (v *SessionsView) HelpLine() string {
 		return renderHelp("[esc/h] back • [:] cmd")
 	case modeDescribeSession:
 		return renderHelp("[↵/l] resume • [esc/h] back • [:] cmd  •  ● live (resume blocked)")
-	case modeConfirmDelete, modeConfirmRestore:
+	case modeConfirmDelete, modeConfirmRestore, modeConfirmMove, modeConfirmGroupDelete:
 		return renderHelp("[y] confirm • [n / esc / h] cancel")
+	case modeHelp:
+		return renderHelp("[? / esc / h] close")
 	case modeTrash:
 		return renderHelp("[↵/l] restore • [esc/h] back • [r] refresh • [:] cmd • [↑↓/jk] nav")
+	case modeMove:
+		return renderHelp("[↵/l] enter • [h] up • [c] create folder • [esc] cancel • [↑↓/jk] nav")
 	}
 	return ""
 }
 
-func (v *SessionsView) SetStatus(s string) {
-	v.statusLine = s
+func toastTickCmd() tea.Cmd {
+	return tea.Tick(250*time.Millisecond, func(t time.Time) tea.Msg { return toastTickMsg(t) })
+}
+
+func spinnerTickCmd() tea.Cmd {
+	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg { return spinnerTickMsg(t) })
 }
 
 func (v *SessionsView) headerAndBody() (string, string) {
@@ -512,6 +1131,27 @@ func (v *SessionsView) headerAndBody() (string, string) {
 		return renderHeader("ctui  ▸  :trash"), v.table.View()
 	case modeConfirmRestore:
 		return renderHeader("ctui  ▸  :trash  ▸  restore (confirm)"), v.renderConfirmRestoreCard()
+	case modeMove:
+		title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("212")).
+			Render("ctui  ▸  :move  ▸  " + pathutil.Display(v.moveBrowserDir))
+		var subtitle string
+		if v.pendingMoveSession != nil {
+			s := v.pendingMoveSession
+			subtitle = lipgloss.NewStyle().Faint(true).Render(
+				fmt.Sprintf("moving session %q (currently at %s)",
+					truncate(s.Title, 50), pathutil.Display(s.Cwd)))
+		}
+		header := title
+		if subtitle != "" {
+			header = title + "\n" + subtitle
+		}
+		return header, moveBorder.Render(v.table.View())
+	case modeConfirmMove:
+		return renderHeader("ctui  ▸  :move  ▸  confirm"), v.renderConfirmMoveCard()
+	case modeConfirmGroupDelete:
+		return renderHeader("ctui  ▸  :group delete  ▸  confirm"), v.renderConfirmGroupDeleteCard()
+	case modeHelp:
+		return renderHeader("ctui  ▸  :help"), v.renderHelpCard()
 	}
 	return "", ""
 }
@@ -609,6 +1249,106 @@ func (v *SessionsView) renderConfirmDeleteCard() string {
 	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
 }
 
+func (v *SessionsView) renderHelpCard() string {
+	rows := []string{
+		cardTitle.Render("Help"),
+		cardValue.Render("COMMANDS"),
+		labelLine("  :sessions", "list project groups (default view)"),
+		labelLine("  :trash", "open trash bin"),
+		labelLine("  :rename <name>", "rename project (or :rename \"\" to clear)"),
+		labelLine("  :move", "move session under cursor to a new cwd"),
+		labelLine("  :delete", "delete session under cursor (with confirm)"),
+		labelLine("  :group create N", "create user-group"),
+		labelLine("  :group add N", "add cursor project to group (Tab completes)"),
+		labelLine("  :group rm N", "remove cursor project from group"),
+		labelLine("  :group delete N", "delete user-group (with confirm)"),
+		labelLine("  :q / :quit", "exit ctui"),
+		"",
+		cardValue.Render("KEYS"),
+		labelLine("  ↵ / l", "open / drill in / toggle user-group"),
+		labelLine("  esc / h", "back / cancel"),
+		labelLine("  ↑↓ / jk", "navigate"),
+		labelLine("  d", "describe selected"),
+		labelLine("  c", "create folder (in :move browser)"),
+		labelLine("  r", "refresh"),
+		labelLine("  :", "command mode"),
+		labelLine("  Tab", "autocomplete in command mode"),
+		labelLine("  ?", "this help"),
+		labelLine("  Ctrl+C", "quit (safety)"),
+	}
+	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
+}
+
+func (v *SessionsView) renderConfirmGroupDeleteCard() string {
+	name := v.pendingGroupDelete
+	if name == "" {
+		return "(no group selected)"
+	}
+	if v.meta == nil {
+		return "(no metadata store)"
+	}
+	memberPaths := v.meta.ProjectsInGroup(name)
+	rows := []string{
+		cardWarn.Render("Confirm group delete"),
+		labelLine("Group:", name),
+		labelLine("Members:", fmt.Sprintf("%d projects", len(memberPaths))),
+	}
+	if len(memberPaths) > 0 {
+		maxName := 0
+		for _, p := range memberPaths {
+			fn := pathutil.FriendlyName(p)
+			if len(fn) > maxName {
+				maxName = len(fn)
+			}
+		}
+		rows = append(rows, "", cardValue.Render("After delete:"))
+		for _, p := range memberPaths {
+			friendly := pathutil.FriendlyName(p)
+			var remaining []string
+			for _, g := range v.meta.ProjectGroups(p) {
+				if g != name {
+					remaining = append(remaining, g)
+				}
+			}
+			var dest string
+			if len(remaining) == 0 {
+				dest = "→ root"
+			} else {
+				dest = "→ " + strings.Join(remaining, ", ")
+			}
+			rows = append(rows, cardValue.Render(fmt.Sprintf("  • %-*s  %s", maxName, friendly, dest)))
+		}
+	}
+	rows = append(rows,
+		"",
+		cardValue.Render("The user-group definition will be removed."),
+		cardValue.Render("Projects on disk and their transcripts are untouched."),
+	)
+	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
+}
+
+func (v *SessionsView) renderConfirmMoveCard() string {
+	s := v.pendingMoveSession
+	if s == nil {
+		return "(no session pending)"
+	}
+	dest := v.pendingMoveDest
+	newEncoded := mover.EncodeCwd(dest)
+	rows := []string{
+		cardWarn.Render("Confirm move"),
+		labelLine("Session:", s.Title),
+		labelLine("Source cwd:", pathutil.Display(s.Cwd)),
+		labelLine("Destination:", pathutil.Display(dest)),
+		labelLine("Transcript:", pathutil.Display(s.FilePath)),
+		"",
+		cardValue.Render("Will:"),
+		cardValue.Render("  • Rewrite cwd field in every transcript entry"),
+		cardValue.Render("  • Move JSONL to ~/.claude/projects/" + newEncoded + "/" + s.ID + ".jsonl"),
+		cardValue.Render("  • Leave the source intact only if the rewrite fails"),
+	}
+	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
+}
+
 func (v *SessionsView) renderConfirmRestoreCard() string {
 	e := v.pendingRestore
 	if e == nil {
@@ -678,12 +1418,12 @@ func humanBytes(n int64) string {
 func (v *SessionsView) rebuildTable() {
 	height := 20
 	if v.height > 0 {
-		height = maxInt(5, v.height-6)
+		height = v.tableViewportHeight()
 	}
 	var cols []table.Column
 	var rows []table.Row
 	switch v.mode {
-	case modeGroups, modeDescribeGroup:
+	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete:
 		cols = groupColumns()
 		rows = v.groupRows()
 	case modeDetail, modeDescribeSession, modeConfirmDelete:
@@ -694,6 +1434,9 @@ func (v *SessionsView) rebuildTable() {
 	case modeTrash, modeConfirmRestore:
 		cols = trashColumns()
 		rows = v.trashRows()
+	case modeMove, modeConfirmMove:
+		cols = moveColumns(v.width)
+		rows = v.moveRows()
 	}
 
 	layoutKey := columnLayoutKey(v.mode)
@@ -728,12 +1471,14 @@ func (v *SessionsView) rebuildTable() {
 
 func columnLayoutKey(m viewMode) int {
 	switch m {
-	case modeGroups, modeDescribeGroup:
+	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete:
 		return 1
 	case modeDetail, modeDescribeSession, modeConfirmDelete:
 		return 2
 	case modeTrash, modeConfirmRestore:
 		return 3
+	case modeMove, modeConfirmMove:
+		return 4
 	}
 	return 0
 }
@@ -748,8 +1493,15 @@ func (v *SessionsView) captureCursor() {
 	}
 	switch v.mode {
 	case modeGroups:
-		if idx < len(v.groups) {
-			v.cursorGroupPath = v.groups[idx].Path
+		if idx >= 0 && idx < len(v.displayRows) {
+			dr := v.displayRows[idx]
+			if dr.kind == rowUserGroup {
+				v.cursorUserGroup = dr.userGroup.Name
+				v.cursorGroupPath = ""
+			} else if dr.kind == rowAutoGroup {
+				v.cursorGroupPath = dr.autoGroup.Path
+				v.cursorUserGroup = ""
+			}
 		}
 	case modeDetail:
 		if v.selected != nil && idx < len(v.selected.Sessions) {
@@ -759,17 +1511,31 @@ func (v *SessionsView) captureCursor() {
 		if idx < len(v.trashEntries) {
 			v.cursorTrashID = v.trashEntries[idx].SessionID
 		}
+	case modeMove:
+		if idx == 0 {
+			v.cursorMoveName = ""
+		} else if idx-1 < len(v.moveEntries) {
+			v.cursorMoveName = v.moveEntries[idx-1].Name
+		}
 	}
 }
 
 func (v *SessionsView) restoreCursor() {
 	switch v.mode {
-	case modeGroups, modeDescribeGroup:
+	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete:
+		if v.cursorUserGroup != "" {
+			for i, dr := range v.displayRows {
+				if dr.kind == rowUserGroup && dr.userGroup.Name == v.cursorUserGroup {
+					v.table.SetCursor(i)
+					return
+				}
+			}
+		}
 		if v.cursorGroupPath == "" {
 			return
 		}
-		for i, g := range v.groups {
-			if g.Path == v.cursorGroupPath {
+		for i, dr := range v.displayRows {
+			if dr.kind == rowAutoGroup && dr.autoGroup.Path == v.cursorGroupPath {
 				v.table.SetCursor(i)
 				return
 			}
@@ -794,47 +1560,196 @@ func (v *SessionsView) restoreCursor() {
 				return
 			}
 		}
+	case modeMove, modeConfirmMove:
+		if v.cursorMoveName == "" {
+			v.table.SetCursor(0)
+			return
+		}
+		for i, e := range v.moveEntries {
+			if e.Name == v.cursorMoveName {
+				v.table.SetCursor(i + 1)
+				return
+			}
+		}
+		v.table.SetCursor(0)
 	}
 }
 
 func groupColumns() []table.Column {
+	// Marker column is 4 chars wide instead of 2 so it can absorb the
+	// 2-char indent applied to rows nested under a user-group: a nested
+	// live row puts "  ●" in this column, and a nested idle row keeps the
+	// trailing-space cue.
 	return []table.Column{
-		{Title: " ", Width: 2},
-		{Title: "PROJECT", Width: 20},
-		{Title: "WORKING DIR", Width: 38},
-		{Title: "SESSIONS", Width: 9},
-		{Title: "TURNS", Width: 6},
-		{Title: "TOKENS", Width: 10},
-		{Title: "LAST", Width: 8},
+		{Title: " ", Width: 4},
+		{Title: "PROJECT", Width: 22},
+		{Title: "WORKING DIR", Width: 40},
+		{Title: "SESSIONS", Width: 11},
+		{Title: "TURNS", Width: 8},
+		{Title: "TOKENS", Width: 12},
+		{Title: "LAST", Width: 10},
 	}
 }
 
-func (v *SessionsView) groupRows() []table.Row {
-	rows := make([]table.Row, 0, len(v.groups))
-	for _, g := range v.groups {
-		marker := " "
-		if g.LiveSessions > 0 {
-			marker = liveDot
+// buildDisplayRows assembles the groups-view list combining user-groups
+// (with their member auto-groups indented underneath) and any auto-groups
+// not in any user-group at the top level.
+func (v *SessionsView) buildDisplayRows() []displayRow {
+	if v.meta == nil {
+		out := make([]displayRow, 0, len(v.groups))
+		for i := range v.groups {
+			out = append(out, displayRow{kind: rowAutoGroup, autoGroup: &v.groups[i]})
 		}
-		sessions := fmt.Sprintf("%d", len(g.Sessions))
-		if g.LiveSessions > 0 {
-			sessions = liveText.Render(fmt.Sprintf("%d/%d", g.LiveSessions, len(g.Sessions)))
+		return out
+	}
+
+	pathToGroup := make(map[string]*domain.Group, len(v.groups))
+	for i := range v.groups {
+		pathToGroup[v.groups[i].Path] = &v.groups[i]
+	}
+
+	inUserGroup := make(map[string]bool)
+	userGroupNames := v.meta.GroupNames()
+
+	// Sort user-groups by LastActivity (newest first); empty groups go to bottom.
+	type ugWithSort struct {
+		name string
+		agg  *userGroupAgg
+	}
+	var ugs []ugWithSort
+	for _, name := range userGroupNames {
+		var members []*domain.Group
+		for _, path := range v.meta.ProjectsInGroup(name) {
+			g, ok := pathToGroup[path]
+			if !ok {
+				continue // member exists in metadata but has no sessions yet
+			}
+			members = append(members, g)
+			inUserGroup[path] = true
 		}
-		name := pathutil.FriendlyName(g.Path)
-		if v.meta != nil {
-			name = v.meta.DisplayName(g.Path, name)
-		}
-		rows = append(rows, table.Row{
-			marker,
-			truncate(name, 19),
-			truncate(pathutil.Display(g.Path), 37),
-			sessions,
-			fmt.Sprintf("%d", g.TotalTurns),
-			humanInt(g.TotalTokens),
-			humanAge(time.Since(g.LastActivity)),
+		sort.Slice(members, func(i, j int) bool {
+			return members[i].LastActivity.After(members[j].LastActivity)
 		})
+		agg := &userGroupAgg{Name: name, Members: members}
+		for _, m := range members {
+			agg.SessionsTot += len(m.Sessions)
+			agg.LiveSessions += m.LiveSessions
+			agg.TurnsTot += m.TotalTurns
+			agg.TokensTot += m.TotalTokens
+			if m.LastActivity.After(agg.LastActivity) {
+				agg.LastActivity = m.LastActivity
+			}
+		}
+		ugs = append(ugs, ugWithSort{name: name, agg: agg})
+	}
+	sort.SliceStable(ugs, func(i, j int) bool {
+		ai := ugs[i].agg.LastActivity
+		aj := ugs[j].agg.LastActivity
+		if ai.IsZero() != aj.IsZero() {
+			return !ai.IsZero()
+		}
+		return ai.After(aj)
+	})
+
+	var out []displayRow
+	for _, u := range ugs {
+		out = append(out, displayRow{kind: rowUserGroup, userGroup: u.agg})
+		// Default state: collapsed. Members only render when the group has
+		// been explicitly expanded by the user (Enter on the user-group row).
+		if !v.expandedGroups[u.agg.Name] {
+			continue
+		}
+		for _, m := range u.agg.Members {
+			out = append(out, displayRow{kind: rowAutoGroup, autoGroup: m, indent: true})
+		}
+	}
+	for i := range v.groups {
+		if inUserGroup[v.groups[i].Path] {
+			continue
+		}
+		out = append(out, displayRow{kind: rowAutoGroup, autoGroup: &v.groups[i]})
+	}
+	return out
+}
+
+func (v *SessionsView) groupRows() []table.Row {
+	v.displayRows = v.buildDisplayRows()
+	rows := make([]table.Row, 0, len(v.displayRows))
+	for _, dr := range v.displayRows {
+		switch dr.kind {
+		case rowUserGroup:
+			ug := dr.userGroup
+			marker := "▶"
+			projects := fmt.Sprintf("(%d projects, collapsed)", len(ug.Members))
+			if v.expandedGroups[ug.Name] {
+				marker = "▼"
+				projects = fmt.Sprintf("(%d projects)", len(ug.Members))
+			}
+			sessions := fmt.Sprintf("%d", ug.SessionsTot)
+			if ug.LiveSessions > 0 {
+				sessions = fmt.Sprintf("%d/%d", ug.LiveSessions, ug.SessionsTot)
+			}
+			rows = append(rows, table.Row{
+				marker,
+				truncate(ug.Name, 21),
+				truncate(projects, 39),
+				sessions,
+				fmt.Sprintf("%d", ug.TurnsTot),
+				humanInt(ug.TokensTot),
+				ageOrDash(ug.LastActivity),
+			})
+		case rowAutoGroup:
+			g := dr.autoGroup
+			indent := ""
+			if dr.indent {
+				indent = "  "
+			}
+			marker := " "
+			if g.LiveSessions > 0 {
+				marker = liveGlyph
+			}
+			sessions := fmt.Sprintf("%d", len(g.Sessions))
+			if g.LiveSessions > 0 {
+				sessions = fmt.Sprintf("%d/%d", g.LiveSessions, len(g.Sessions))
+			}
+			name := pathutil.FriendlyName(g.Path)
+			if v.meta != nil {
+				name = v.meta.DisplayName(g.Path, name)
+			}
+			rows = append(rows, table.Row{
+				indent + marker,
+				truncate(indent+name, 21),
+				truncate(indent+pathutil.Display(g.Path), 39),
+				indent + sessions,
+				indent + fmt.Sprintf("%d", g.TotalTurns),
+				indent + humanInt(g.TotalTokens),
+				indent + humanAge(time.Since(g.LastActivity)),
+			})
+		}
 	}
 	return rows
+}
+
+// tableViewportHeight computes how many rows the table can use given the
+// current terminal height, accounting for the banner (if visible), the
+// mode-header line, the body box border, the optional toast line, the
+// status bar, and the footer line.
+func (v *SessionsView) tableViewportHeight() int {
+	chrome := 6 // mode header + toast + status + footer + scrollbar safety
+	if v.width >= 92 {
+		chrome += 6 // banner (4 content + 2 border)
+	}
+	if v.shouldBoxBody() {
+		chrome += 2 // body box top + bottom border
+	}
+	return maxInt(5, v.height-chrome)
+}
+
+func ageOrDash(t time.Time) string {
+	if t.IsZero() {
+		return "—"
+	}
+	return humanAge(time.Since(t))
 }
 
 func detailColumns() []table.Column {
@@ -853,9 +1768,9 @@ func detailColumns() []table.Column {
 func detailRows(ss []domain.SessionSummary) []table.Row {
 	rows := make([]table.Row, 0, len(ss))
 	for _, s := range ss {
-		marker := idleDot
+		marker := idleGlyph
 		if s.Live {
-			marker = liveDot
+			marker = liveGlyph
 		}
 		rows = append(rows, table.Row{
 			marker,
@@ -880,6 +1795,30 @@ func trashColumns() []table.Column {
 		{Title: "SIZE", Width: 9},
 		{Title: "DELETED", Width: 8},
 	}
+}
+
+func moveColumns(termWidth int) []table.Column {
+	// Account for the floating border + horizontal padding around the table
+	// (2 border chars + 2 padding chars = 4) plus a small safety margin.
+	w := termWidth - 8
+	if w < 40 {
+		w = 40
+	}
+	if w > 120 {
+		w = 120
+	}
+	return []table.Column{
+		{Title: "NAME", Width: w},
+	}
+}
+
+func (v *SessionsView) moveRows() []table.Row {
+	rows := make([]table.Row, 0, len(v.moveEntries)+1)
+	rows = append(rows, table.Row{moveSelectCurrentRow})
+	for _, e := range v.moveEntries {
+		rows = append(rows, table.Row{e.Name + "/"})
+	}
+	return rows
 }
 
 func (v *SessionsView) trashRows() []table.Row {
@@ -948,6 +1887,45 @@ func loadTrashCmd() tea.Cmd {
 	return func() tea.Msg {
 		entries, err := trash.List()
 		return trashLoadedMsg{entries: entries, err: err}
+	}
+}
+
+func loadMoveDirCmd(dir string) tea.Cmd {
+	return func() tea.Msg {
+		entries, err := listMoveDir(dir)
+		return moveDirLoadedMsg{dir: dir, entries: entries, err: err}
+	}
+}
+
+// listMoveDir returns the visible subdirectories of dir, sorted alphabetically.
+// Hidden entries (starting with '.') are filtered out to keep the picker
+// scoped to typical project locations.
+func listMoveDir(dir string) ([]moveEntry, error) {
+	rawEntries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var dirs []moveEntry
+	for _, e := range rawEntries {
+		if !e.IsDir() {
+			continue
+		}
+		if strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		dirs = append(dirs, moveEntry{
+			Name: e.Name(),
+			Path: filepath.Join(dir, e.Name()),
+		})
+	}
+	sort.Slice(dirs, func(i, j int) bool { return dirs[i].Name < dirs[j].Name })
+	return dirs, nil
+}
+
+func moveSessionCmd(s domain.SessionSummary, newCwd string) tea.Cmd {
+	return func() tea.Msg {
+		newPath, err := mover.Move(s, newCwd)
+		return moveResultMsg{sessionID: s.ID, newPath: newPath, err: err}
 	}
 }
 
