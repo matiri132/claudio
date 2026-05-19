@@ -1,4 +1,4 @@
-module github.com/mxchxdx/ctui
+module github.com/matiri132/ctui
 
 go 1.24.2
 

@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/mxchxdx/ctui/internal/domain"
+	"github.com/matiri132/ctui/internal/domain"
 )
 
 // Entry is the on-disk metadata for a trashed session. Mirrored as meta.json

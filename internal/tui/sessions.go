@@ -13,16 +13,16 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/mxchxdx/ctui/internal/claudefs"
-	"github.com/mxchxdx/ctui/internal/config"
-	"github.com/mxchxdx/ctui/internal/domain"
-	"github.com/mxchxdx/ctui/internal/metadata"
-	"github.com/mxchxdx/ctui/internal/mover"
-	"github.com/mxchxdx/ctui/internal/pathutil"
-	"github.com/mxchxdx/ctui/internal/procs"
-	"github.com/mxchxdx/ctui/internal/statusline"
-	"github.com/mxchxdx/ctui/internal/terminal"
-	"github.com/mxchxdx/ctui/internal/trash"
+	"github.com/matiri132/ctui/internal/claudefs"
+	"github.com/matiri132/ctui/internal/config"
+	"github.com/matiri132/ctui/internal/domain"
+	"github.com/matiri132/ctui/internal/metadata"
+	"github.com/matiri132/ctui/internal/mover"
+	"github.com/matiri132/ctui/internal/pathutil"
+	"github.com/matiri132/ctui/internal/procs"
+	"github.com/matiri132/ctui/internal/statusline"
+	"github.com/matiri132/ctui/internal/terminal"
+	"github.com/matiri132/ctui/internal/trash"
 )
 
 type sessionsLoadedMsg struct {

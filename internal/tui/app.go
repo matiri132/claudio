@@ -6,8 +6,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/mxchxdx/ctui/internal/config"
-	"github.com/mxchxdx/ctui/internal/metadata"
+	"github.com/matiri132/ctui/internal/config"
+	"github.com/matiri132/ctui/internal/metadata"
 )
 
 type App struct {

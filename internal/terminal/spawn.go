@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/mxchxdx/ctui/internal/config"
+	"github.com/matiri132/ctui/internal/config"
 )
 
 // LogPath returns the path where ctui writes diagnostics for each spawned

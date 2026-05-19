@@ -8,11 +8,11 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/mxchxdx/ctui/internal/config"
-	"github.com/mxchxdx/ctui/internal/metadata"
-	"github.com/mxchxdx/ctui/internal/statusline"
-	"github.com/mxchxdx/ctui/internal/terminal"
-	"github.com/mxchxdx/ctui/internal/tui"
+	"github.com/matiri132/ctui/internal/config"
+	"github.com/matiri132/ctui/internal/metadata"
+	"github.com/matiri132/ctui/internal/statusline"
+	"github.com/matiri132/ctui/internal/terminal"
+	"github.com/matiri132/ctui/internal/tui"
 )
 
 func main() {
