@@ -1,0 +1,48 @@
+package claudefs
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func ProjectsRoot() string {
+	if v := os.Getenv("CTUI_PROJECTS_ROOT"); v != "" {
+		return v
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".claude", "projects")
+}
+
+func ListJSONLs(root string) ([]string, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		projDir := filepath.Join(root, e.Name())
+		inner, err := os.ReadDir(projDir)
+		if err != nil {
+			continue
+		}
+		for _, f := range inner {
+			if !f.IsDir() && strings.HasSuffix(f.Name(), ".jsonl") {
+				files = append(files, filepath.Join(projDir, f.Name()))
+			}
+		}
+	}
+	return files, nil
+}
+
+// DecodeProjectDir best-effort: "-home-mxchxdx-git-yalo" -> "/home/mxchxdx/git/yalo".
+// Lossy when original paths contain hyphens; acceptable for display.
+func DecodeProjectDir(encoded string) string {
+	if encoded == "" {
+		return ""
+	}
+	return strings.ReplaceAll(encoded, "-", "/")
+}
