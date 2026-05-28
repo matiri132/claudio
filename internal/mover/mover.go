@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/matiri132/ctui/internal/claudefs"
-	"github.com/matiri132/ctui/internal/domain"
+	"github.com/matiri132/claudio/internal/claudefs"
+	"github.com/matiri132/claudio/internal/domain"
 )
 
 // EncodeCwd produces the project-directory name Claude Code uses under

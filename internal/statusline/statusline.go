@@ -1,4 +1,4 @@
-// Package statusline manages the ctui-owned Claude statusline script:
+// Package statusline manages the claudio-owned Claude statusline script:
 // installation into ~/.claude/settings.json, uninstall/restore, and reading
 // the cached JSON the script writes on every render so the TUI banner can
 // display real rate-limit percentages from the user's Pro/Max subscription.
@@ -45,7 +45,7 @@ type Data struct {
 	} `json:"model"`
 }
 
-// ScriptPath is where ctui's statusline script lives on disk after install.
+// ScriptPath is where claudio's statusline script lives on disk after install.
 // Lives under $XDG_DATA_HOME so the user's $XDG_CONFIG_HOME stays editable.
 func ScriptPath() string {
 	base := os.Getenv("XDG_DATA_HOME")
@@ -53,18 +53,18 @@ func ScriptPath() string {
 		h, _ := os.UserHomeDir()
 		base = filepath.Join(h, ".local", "share")
 	}
-	return filepath.Join(base, "ctui", "statusline.sh")
+	return filepath.Join(base, "claudio", "statusline.sh")
 }
 
 // cacheBase returns the parent directory under XDG_CACHE_HOME that holds
-// ctui's per-session statusline caches.
+// claudio's per-session statusline caches.
 func cacheBase() string {
 	base := os.Getenv("XDG_CACHE_HOME")
 	if base == "" {
 		h, _ := os.UserHomeDir()
 		base = filepath.Join(h, ".cache")
 	}
-	return filepath.Join(base, "ctui")
+	return filepath.Join(base, "claudio")
 }
 
 // SessionsDir is where per-session statusline cache files live, one JSON
@@ -86,7 +86,7 @@ func backupPath() string {
 		h, _ := os.UserHomeDir()
 		base = filepath.Join(h, ".config")
 	}
-	return filepath.Join(base, "ctui", "statusline-backup.json")
+	return filepath.Join(base, "claudio", "statusline-backup.json")
 }
 
 func settingsPath() string {
@@ -97,7 +97,7 @@ func settingsPath() string {
 	return filepath.Join(h, ".claude", "settings.json")
 }
 
-// Install writes the ctui statusline script and rewires
+// Install writes the claudio statusline script and rewires
 // ~/.claude/settings.json to point at it. The previous statusLine value
 // (if any) is saved to statusline-backup.json so Uninstall can restore it.
 func Install() error {
@@ -154,7 +154,7 @@ func Install() error {
 	return os.WriteFile(sp, out, 0o644)
 }
 
-// Uninstall removes the ctui statusLine from settings.json. If a backup of
+// Uninstall removes the claudio statusLine from settings.json. If a backup of
 // the previous statusLine value exists, it's restored; otherwise the
 // statusLine key is deleted entirely. The script file is left on disk
 // (harmless and avoids cycling permissions if the user reinstalls).
@@ -277,7 +277,7 @@ func ReadDataForSession(sessionID string) (*Data, time.Time, error) {
 }
 
 // ReadAllSessions loads every per-session cache file under SessionsDir
-// and returns a map keyed by session UUID. Called once per ctui refresh so
+// and returns a map keyed by session UUID. Called once per claudio refresh so
 // the table render is O(1) per row instead of stat+read per session.
 func ReadAllSessions() map[string]*Data {
 	out := map[string]*Data{}
@@ -321,7 +321,7 @@ func readLegacyGlobal() (*Data, time.Time, error) {
 	return &d, fi.ModTime(), nil
 }
 
-// ErrNotInstalled signals callers that ctui is not wired into Claude's
-// statusline yet — used by `ctui statusline status` to differentiate
+// ErrNotInstalled signals callers that claudio is not wired into Claude's
+// statusline yet — used by `claudio statusline status` to differentiate
 // missing-cache from missing-install.
-var ErrNotInstalled = errors.New("ctui statusline is not installed")
+var ErrNotInstalled = errors.New("claudio statusline is not installed")

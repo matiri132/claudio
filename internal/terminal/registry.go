@@ -11,45 +11,57 @@ type Spec struct {
 
 // Registry holds the built-in terminal specs. Keys must be lowercased binary
 // names so detection can match against $PATH and env vars consistently.
+//
+// Every bash invocation is `bash --noprofile --norc -c <cmd>` so the new
+// terminal does NOT source /etc/profile, /etc/bash.bashrc, ~/.bashrc,
+// ~/.bash_profile, etc. — those frequently print env vars, banners, or
+// other noise that clutters the claude session before its first prompt.
+// PATH is inherited from claudio's own process (which is itself launched
+// from a normal user shell), so claude remains discoverable.
+var bashArgs = []string{"bash", "--noprofile", "--norc", "-c"}
+
 var Registry = map[string]Spec{
 	"ghostty": {Name: "ghostty", Argv: func(cmd string) []string {
-		return []string{"ghostty", "-e", "bash", "-c", cmd}
+		return append([]string{"ghostty", "-e"}, append(bashArgs, cmd)...)
 	}},
 	"kitty": {Name: "kitty", Argv: func(cmd string) []string {
-		return []string{"kitty", "bash", "-c", cmd}
+		return append([]string{"kitty"}, append(bashArgs, cmd)...)
 	}},
 	"alacritty": {Name: "alacritty", Argv: func(cmd string) []string {
-		return []string{"alacritty", "-e", "bash", "-c", cmd}
+		return append([]string{"alacritty", "-e"}, append(bashArgs, cmd)...)
 	}},
 	"wezterm": {Name: "wezterm", Argv: func(cmd string) []string {
-		return []string{"wezterm", "start", "--", "bash", "-c", cmd}
+		return append([]string{"wezterm", "start", "--"}, append(bashArgs, cmd)...)
 	}},
 	"foot": {Name: "foot", Argv: func(cmd string) []string {
-		return []string{"foot", "bash", "-c", cmd}
+		return append([]string{"foot"}, append(bashArgs, cmd)...)
 	}},
 	"konsole": {Name: "konsole", Argv: func(cmd string) []string {
-		return []string{"konsole", "-e", "bash", "-c", cmd}
+		return append([]string{"konsole", "-e"}, append(bashArgs, cmd)...)
 	}},
 	"gnome-terminal": {Name: "gnome-terminal", Argv: func(cmd string) []string {
-		return []string{"gnome-terminal", "--", "bash", "-c", cmd}
+		return append([]string{"gnome-terminal", "--"}, append(bashArgs, cmd)...)
 	}},
 	"xfce4-terminal": {Name: "xfce4-terminal", Argv: func(cmd string) []string {
-		return []string{"xfce4-terminal", "--command", "bash -c " + shellSingleQuote(cmd)}
+		// xfce4-terminal's --command takes a single string, so the bash
+		// invocation needs to be quoted into one shell arg.
+		inner := "bash --noprofile --norc -c " + shellSingleQuote(cmd)
+		return []string{"xfce4-terminal", "--command", inner}
 	}},
 	"terminator": {Name: "terminator", Argv: func(cmd string) []string {
-		return []string{"terminator", "-x", "bash", "-c", cmd}
+		return append([]string{"terminator", "-x"}, append(bashArgs, cmd)...)
 	}},
 	"tilix": {Name: "tilix", Argv: func(cmd string) []string {
-		return []string{"tilix", "-e", "bash", "-c", cmd}
+		return append([]string{"tilix", "-e"}, append(bashArgs, cmd)...)
 	}},
 	"xterm": {Name: "xterm", Argv: func(cmd string) []string {
-		return []string{"xterm", "-e", "bash", "-c", cmd}
+		return append([]string{"xterm", "-e"}, append(bashArgs, cmd)...)
 	}},
 	"st": {Name: "st", Argv: func(cmd string) []string {
-		return []string{"st", "-e", "bash", "-c", cmd}
+		return append([]string{"st", "-e"}, append(bashArgs, cmd)...)
 	}},
 	"urxvt": {Name: "urxvt", Argv: func(cmd string) []string {
-		return []string{"urxvt", "-e", "bash", "-c", cmd}
+		return append([]string{"urxvt", "-e"}, append(bashArgs, cmd)...)
 	}},
 }
 

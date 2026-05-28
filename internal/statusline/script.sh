@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# ctui statusline — owned by ctui (do not edit by hand).
+# claudio statusline — owned by claudio (do not edit by hand).
 # Persists Claude's status-line JSON input to
-# ~/.cache/ctui/sessions/<session_id>.json on every render so ctui can show
+# ~/.cache/claudio/sessions/<session_id>.json on every render so claudio can show
 # real rate-limit percentages (account-global) in its banner and real
 # context-window percentages (per session) in the sessions table. Then
 # renders a status line with folder / git branch / model / context% / rate
 # limits.
 #
-# Managed by `ctui statusline install` / `ctui statusline uninstall`.
-# Run `ctui statusline status` to inspect the wiring.
+# Managed by `claudio statusline install` / `claudio statusline uninstall`.
+# Run `claudio statusline status` to inspect the wiring.
 
 set -u
 input=$(cat)
 
-cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/ctui"
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/claudio"
 mkdir -p "$cache_dir/sessions"
 
-# session_id is per-session — write to a stable per-session path so ctui
+# session_id is per-session — write to a stable per-session path so claudio
 # can look up context% by session UUID. Fall back to the global file only
 # when session_id is missing (shouldn't happen for normal Claude renders).
 session_id=$(printf '%s' "$input" | jq -r '.session_id // ""')

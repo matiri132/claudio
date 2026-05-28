@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/matiri132/ctui/internal/domain"
+	"github.com/matiri132/claudio/internal/domain"
 )
 
 type rawEntry struct {

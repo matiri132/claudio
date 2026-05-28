@@ -7,7 +7,7 @@ import (
 )
 
 func ProjectsRoot() string {
-	if v := os.Getenv("CTUI_PROJECTS_ROOT"); v != "" {
+	if v := os.Getenv("CLAUDIO_PROJECTS_ROOT"); v != "" {
 		return v
 	}
 	home, _ := os.UserHomeDir()

@@ -6,8 +6,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/matiri132/ctui/internal/config"
-	"github.com/matiri132/ctui/internal/metadata"
+	"github.com/matiri132/claudio/internal/config"
+	"github.com/matiri132/claudio/internal/metadata"
 )
 
 type App struct {
@@ -158,6 +158,8 @@ func (a *App) execCommand(line string) tea.Cmd {
 		return a.cmdMove()
 	case "group":
 		return a.cmdGroup(line)
+	case "new", "n":
+		return a.cmdNew(line)
 	default:
 		a.sessions.Warn("unknown command: :" + verb)
 		return nil
@@ -225,6 +227,30 @@ func (a *App) cmdMove() tea.Cmd {
 		return nil
 	}
 	return cmd
+}
+
+// cmdNew accepts an optional inline name after the verb. Forms:
+//   :new
+//   :new my project
+//   :n
+//   :n my project
+// Multi-word names are preserved verbatim (no Fields() splitting).
+func (a *App) cmdNew(line string) tea.Cmd {
+	parts := strings.SplitN(line, " ", 2)
+	var name string
+	if len(parts) > 1 {
+		name = strings.TrimSpace(parts[1])
+	}
+	var err error
+	if name == "" {
+		err = a.sessions.RequestNew()
+	} else {
+		err = a.sessions.RequestNewNamed(name)
+	}
+	if err != nil {
+		a.sessions.Warn(err.Error())
+	}
+	return nil
 }
 
 // cmdRename applies a display-name override to the group under the cursor.

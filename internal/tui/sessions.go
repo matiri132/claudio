@@ -13,16 +13,16 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/matiri132/ctui/internal/claudefs"
-	"github.com/matiri132/ctui/internal/config"
-	"github.com/matiri132/ctui/internal/domain"
-	"github.com/matiri132/ctui/internal/metadata"
-	"github.com/matiri132/ctui/internal/mover"
-	"github.com/matiri132/ctui/internal/pathutil"
-	"github.com/matiri132/ctui/internal/procs"
-	"github.com/matiri132/ctui/internal/statusline"
-	"github.com/matiri132/ctui/internal/terminal"
-	"github.com/matiri132/ctui/internal/trash"
+	"github.com/matiri132/claudio/internal/claudefs"
+	"github.com/matiri132/claudio/internal/config"
+	"github.com/matiri132/claudio/internal/domain"
+	"github.com/matiri132/claudio/internal/metadata"
+	"github.com/matiri132/claudio/internal/mover"
+	"github.com/matiri132/claudio/internal/pathutil"
+	"github.com/matiri132/claudio/internal/procs"
+	"github.com/matiri132/claudio/internal/statusline"
+	"github.com/matiri132/claudio/internal/terminal"
+	"github.com/matiri132/claudio/internal/trash"
 )
 
 type sessionsLoadedMsg struct {
@@ -106,9 +106,10 @@ const (
 	modeConfirmMove
 	modeConfirmGroupDelete
 	modeHelp
+	modeNew
 )
 
-// asciiLogo is the small ctui banner shown in the top-right of the screen.
+// asciiLogo is the small claudio banner shown in the top-right of the screen.
 // 4 lines × 22 visible columns, fits a 26-wide bordered box.
 const asciiLogo = `  ___ _____ _   _ ___
  / __|_   _| | | |_ _|
@@ -139,7 +140,25 @@ var (
 	pctCritStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
 )
 
-const moveSelectCurrentRow = "[ use this directory as destination ]"
+const (
+	moveSelectCurrentRow = "[ use this directory as destination ]"
+	moveParentRow        = "../"
+)
+
+// moveRowKind discriminates the synthetic rows in the directory picker so
+// Enter dispatch doesn't rely on fragile index arithmetic.
+type moveRowKind int
+
+const (
+	moveRowUp moveRowKind = iota // "../" — navigate to parent
+	moveRowUseCurrent           // "[ use this directory ]"
+	moveRowDir                  // a real subdirectory
+)
+
+type moveRowItem struct {
+	kind  moveRowKind
+	entry moveEntry // valid only when kind == moveRowDir
+}
 
 // rowKind discriminates entries in the groups-view display list.
 type rowKind int
@@ -228,11 +247,19 @@ type SessionsView struct {
 	pendingMoveSession *domain.SessionSummary
 	pendingMoveDest    string
 	pendingGroupDelete string
+	// :new state
+	newBase                string   // resolved base directory for the new project
+	newNameBuf             string   // name buffer being typed at the footer prompt
+	newInheritGroups       []string // user-groups inherited from the cursor context
+	moveSelectingNewBase   bool     // true while the picker is being reused by :new
+	newAskingLocation      bool     // true when y/N confirming the recommended base
+	newConfirmingOverwrite bool     // true when prompting y/N to reuse an existing dir
 	moveBrowserDir     string
 	moveEntries        []moveEntry
 	moveCreateMode     bool
 	moveCreateBuf      string
 	cursorMoveName     string
+	moveRowItems       []moveRowItem
 	displayRows        []displayRow
 	expandedGroups     map[string]bool
 	helpReturnTo       viewMode
@@ -368,6 +395,104 @@ func (v *SessionsView) RemoveCursorFromGroup(name string) {
 	v.rebuildTable()
 }
 
+// RequestNew opens the new-project name prompt. The default base directory
+// is computed by walking up one level from the "shortest" project path
+// under the cursor:
+//   - Auto-group:  filepath.Dir(group.Path)
+//   - User-group:  filepath.Dir(shortest member path)
+//   - Detail view: filepath.Dir(selected group.Path)
+//
+// The intent is that new projects land alongside their siblings under the
+// same parent directory rather than nested inside an existing project.
+// Ctrl+D from the prompt opens the directory picker so the user can
+// override.
+//
+// The cursor context also seeds user-group inheritance: the new project
+// joins the same user-group(s) as the cursor's item, so launching :new
+// from inside a group bucket keeps the new entry visually grouped without
+// a separate `:group add` step.
+func (v *SessionsView) RequestNew() error {
+	var (
+		base     string
+		inherit  []string
+	)
+	switch v.mode {
+	case modeGroups:
+		if g := v.CursorGroup(); g != nil {
+			base = filepath.Dir(g.Path)
+			if v.meta != nil {
+				inherit = v.meta.ProjectGroups(g.Path)
+			}
+		} else if ug := v.CursorUserGroup(); ug != nil {
+			shortest := shortestMemberPath(ug)
+			if shortest != "" {
+				base = filepath.Dir(shortest)
+			} else {
+				base = pathutil.Home()
+			}
+			inherit = []string{ug.Name}
+		} else {
+			return fmt.Errorf(":new needs a project (or group) row under the cursor")
+		}
+	case modeDetail:
+		if v.selected == nil {
+			return fmt.Errorf(":new needs a project context")
+		}
+		base = filepath.Dir(v.selected.Path)
+		if v.meta != nil {
+			inherit = v.meta.ProjectGroups(v.selected.Path)
+		}
+	default:
+		return fmt.Errorf(":new only works from :sessions or detail view")
+	}
+	if fi, err := os.Stat(base); err != nil || !fi.IsDir() {
+		return fmt.Errorf("base dir does not exist: %s", base)
+	}
+	v.newBase = clampToHome(base)
+	v.newNameBuf = ""
+	v.newInheritGroups = inherit
+	v.mode = modeNew
+	return nil
+}
+
+// RequestNewNamed is like RequestNew but skips the name-typing prompt and
+// jumps straight to the location confirmation. Used when the user invokes
+// `:new <name>` or `:n <name>` with the name baked into the command line.
+func (v *SessionsView) RequestNewNamed(name string) error {
+	if err := v.RequestNew(); err != nil {
+		return err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil // fall through to the normal typing flow
+	}
+	if strings.ContainsAny(name, "/\x00") {
+		v.exitNew()
+		return fmt.Errorf("project name contains invalid characters (no slashes)")
+	}
+	v.newNameBuf = name
+	v.newAskingLocation = true
+	return nil
+}
+
+// shortestMemberPath returns the member path of a user-group with the
+// fewest path components. Ties resolved by alphabetic order so the result
+// is deterministic. Empty string when the group has no members.
+func shortestMemberPath(ug *userGroupAgg) string {
+	if ug == nil || len(ug.Members) == 0 {
+		return ""
+	}
+	best := ug.Members[0].Path
+	for _, m := range ug.Members[1:] {
+		if c := strings.Count(m.Path, "/"); c < strings.Count(best, "/") {
+			best = m.Path
+		} else if c == strings.Count(best, "/") && m.Path < best {
+			best = m.Path
+		}
+	}
+	return best
+}
+
 // RequestGroupDelete validates the named group and opens the confirm modal.
 func (v *SessionsView) RequestGroupDelete(name string) {
 	if v.meta == nil {
@@ -456,6 +581,7 @@ func (v *SessionsView) RequestMove() (tea.Cmd, error) {
 	if fi, err := os.Stat(startDir); err != nil || !fi.IsDir() {
 		startDir = pathutil.Home()
 	}
+	startDir = clampToHome(startDir)
 	v.pendingMoveSession = s
 	v.moveBrowserDir = startDir
 	v.cursorMoveName = ""
@@ -478,6 +604,11 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		// a control of the prompt. Hand off before the global key switch.
 		if v.mode == modeMove && v.moveCreateMode {
 			return v, v.handleMoveCreateKey(m)
+		}
+		// :new prompt has its own key handling (typing a name, ctrl+d to
+		// switch base, enter to commit). Same pattern as moveCreateMode.
+		if v.mode == modeNew {
+			return v, v.handleNewKey(m)
 		}
 		switch m.String() {
 		case "r":
@@ -588,6 +719,18 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			}
 			v.Info("spawned " + short + " • log: " + pathutil.Display(terminal.LogPath()))
 		}
+	case newProjectMsg:
+		v.refreshing = false
+		if m.err != nil {
+			v.Error(fmt.Sprintf("project at %s created (with CLAUDE.md) but claude launch failed: %v — log: %s",
+				pathutil.Display(m.path), m.err, pathutil.Display(terminal.LogPath())))
+		} else {
+			v.Info("launched claude in " + pathutil.Display(m.path) + " • log: " + pathutil.Display(terminal.LogPath()))
+		}
+		// Reload sessions so the new project's first session appears as soon
+		// as claude renders its first turn.
+		v.refreshing = true
+		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
 	case deleteResultMsg:
 		v.refreshing = false
 		if m.err != nil {
@@ -665,6 +808,205 @@ func (v *SessionsView) exitMove() {
 	v.moveCreateMode = false
 	v.moveCreateBuf = ""
 	v.cursorMoveName = ""
+}
+
+func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
+	// Overwrite-confirmation sub-state: dir exists with no Claude sessions
+	// and the user has to say y/n before we proceed.
+	if v.newConfirmingOverwrite {
+		switch k.String() {
+		case "y", "Y":
+			v.newConfirmingOverwrite = false
+			name := strings.TrimSpace(v.newNameBuf)
+			target := filepath.Join(v.newBase, name)
+			return v.createAndSpawn(target, name)
+		case "n", "N", "esc":
+			v.exitNew()
+		}
+		return nil
+	}
+	// Location-confirmation sub-state: name is set, asking y/n on the
+	// recommended base. Reached either after Enter on the name prompt or
+	// directly when invoked as `:new <name>` (the name was given so we
+	// skip the typing step).
+	if v.newAskingLocation {
+		switch k.String() {
+		case "y", "Y", "enter":
+			v.newAskingLocation = false
+			return v.commitNew()
+		case "n", "N":
+			// Open the picker to choose a different base.
+			v.newAskingLocation = false
+			v.moveSelectingNewBase = true
+			v.moveBrowserDir = v.newBase
+			v.cursorMoveName = ""
+			v.mode = modeMove
+			v.refreshing = true
+			return tea.Batch(loadMoveDirCmd(v.newBase), spinnerTickCmd())
+		case "esc":
+			v.exitNew()
+		}
+		return nil
+	}
+	switch k.String() {
+	case "esc":
+		v.exitNew()
+		return nil
+	case "enter":
+		// Transition from name typing to location confirmation if the name
+		// looks usable. commitNew handles full validation; here we just
+		// short-circuit empty/blank names so the user can correct without
+		// leaving the prompt.
+		if strings.TrimSpace(v.newNameBuf) == "" {
+			v.Warn("project name is empty")
+			return nil
+		}
+		if strings.ContainsAny(v.newNameBuf, "/\x00") {
+			v.Warn("project name contains invalid characters (no slashes)")
+			return nil
+		}
+		v.newAskingLocation = true
+		return nil
+	case "ctrl+d":
+		// Hop into the directory picker (modeMove) with the "selecting new
+		// base" flag set so the confirm action routes back to modeNew with
+		// the picked dir as v.newBase.
+		v.moveSelectingNewBase = true
+		v.moveBrowserDir = v.newBase
+		v.cursorMoveName = ""
+		v.mode = modeMove
+		v.refreshing = true
+		return tea.Batch(loadMoveDirCmd(v.newBase), spinnerTickCmd())
+	case "backspace":
+		if v.newNameBuf == "" {
+			v.exitNew()
+			return nil
+		}
+		v.newNameBuf = v.newNameBuf[:len(v.newNameBuf)-1]
+		return nil
+	case "space":
+		v.newNameBuf += " "
+		return nil
+	default:
+		s := k.String()
+		if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
+			v.newNameBuf += s
+		}
+		return nil
+	}
+}
+
+func (v *SessionsView) exitNew() {
+	v.mode = modeGroups
+	v.newBase = ""
+	v.newNameBuf = ""
+	v.newInheritGroups = nil
+	v.moveSelectingNewBase = false
+	v.newAskingLocation = false
+	v.newConfirmingOverwrite = false
+}
+
+func (v *SessionsView) commitNew() tea.Cmd {
+	name := strings.TrimSpace(v.newNameBuf)
+	if name == "" {
+		v.Warn("project name is empty")
+		return nil
+	}
+	if strings.ContainsAny(name, "/\x00") {
+		v.Warn("project name contains invalid characters (no slashes)")
+		return nil
+	}
+	target := filepath.Join(v.newBase, name)
+
+	// If the dir already exists, branch on whether Claude has any
+	// transcripts for that cwd. With sessions → refuse (it's an active
+	// project, the user should :sessions into it). Without sessions →
+	// prompt for y/N so the user can "adopt" an empty or CLAUDE.md-only
+	// directory as a new project.
+	if _, err := os.Stat(target); err == nil {
+		if hasClaudeSessionsAt(target) {
+			v.Warn(fmt.Sprintf("%s already has Claude sessions — open it via :sessions", pathutil.Display(target)))
+			return nil
+		}
+		v.newConfirmingOverwrite = true
+		return nil
+	}
+	return v.createAndSpawn(target, name)
+}
+
+// createAndSpawn is the common tail of :new: mkdir (idempotent), seed
+// CLAUDE.md only when it's missing (never overwrite a pre-existing one),
+// register the new project under any inherited user-groups, and launch
+// claude in the target dir.
+func (v *SessionsView) createAndSpawn(target, name string) tea.Cmd {
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		v.Error("create dir failed: " + err.Error())
+		return nil
+	}
+	claudePath := filepath.Join(target, "CLAUDE.md")
+	if _, err := os.Stat(claudePath); os.IsNotExist(err) {
+		seed := fmt.Sprintf("# %s\n\n<!-- claudio-initialized project. Edit this file to describe the project for Claude. -->\n", name)
+		if err := os.WriteFile(claudePath, []byte(seed), 0o644); err != nil {
+			v.Warn("CLAUDE.md seed failed: " + err.Error())
+		}
+	}
+	// Inherit user-group membership from the cursor context. Metadata
+	// accepts paths without sessions, so the new project joins each group
+	// immediately — once claude registers the first transcript there,
+	// buildDisplayRows nests it under those user-groups automatically.
+	var addedGroups []string
+	if v.meta != nil {
+		for _, gname := range v.newInheritGroups {
+			if err := v.meta.AddToGroup(target, gname); err != nil {
+				v.Warn(fmt.Sprintf("could not add to group %q: %v", gname, err))
+				continue
+			}
+			addedGroups = append(addedGroups, gname)
+		}
+	}
+	msg := "ready " + pathutil.Display(target)
+	if len(addedGroups) > 0 {
+		msg += " (added to: " + strings.Join(addedGroups, ", ") + ")"
+	}
+	msg += " — launching claude…"
+	v.Info(msg)
+	v.exitNew()
+	v.refreshing = true
+	return tea.Batch(spawnNewCmd(v.cfg, target), spinnerTickCmd())
+}
+
+// hasClaudeSessionsAt reports whether Claude has at least one transcript
+// JSONL for the given cwd. Uses the same path-encoding (/ -> -) Claude
+// uses to find ~/.claude/projects/<encoded>/.
+func hasClaudeSessionsAt(cwd string) bool {
+	dir := filepath.Join(claudefs.ProjectsRoot(), mover.EncodeCwd(cwd))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && filepath.Ext(e.Name()) == ".jsonl" {
+			return true
+		}
+	}
+	return false
+}
+
+// newProjectMsg flows back from spawnNewCmd so the result handler can use
+// project-creation phrasing instead of the resume-failure copy.
+type newProjectMsg struct {
+	path string
+	err  error
+}
+
+func spawnNewCmd(cfg config.Config, cwd string) tea.Cmd {
+	return func() tea.Msg {
+		// "/init" runs claude's auto-init slash command on first turn so
+		// the new project gets an analysis pass without the user having
+		// to type it explicitly.
+		err := terminal.Spawn(cfg, cwd, "", "/init")
+		return newProjectMsg{path: cwd, err: err}
+	}
 }
 
 func (v *SessionsView) handleMoveCreateKey(k tea.KeyMsg) tea.Cmd {
@@ -765,18 +1107,29 @@ func (v *SessionsView) handleEnter() tea.Cmd {
 
 func (v *SessionsView) handleMoveEnter() tea.Cmd {
 	idx := v.table.Cursor()
-	if idx == 0 {
+	if idx < 0 || idx >= len(v.moveRowItems) {
+		return nil
+	}
+	item := v.moveRowItems[idx]
+	switch item.kind {
+	case moveRowUp:
+		return v.moveGoUp()
+	case moveRowUseCurrent:
+		// Branch on which flow triggered the picker.
+		if v.moveSelectingNewBase {
+			v.newBase = v.moveBrowserDir
+			v.moveSelectingNewBase = false
+			v.mode = modeNew
+			return nil
+		}
 		v.pendingMoveDest = v.moveBrowserDir
 		v.mode = modeConfirmMove
 		return nil
+	case moveRowDir:
+		v.cursorMoveName = ""
+		return loadMoveDirCmd(item.entry.Path)
 	}
-	entryIdx := idx - 1
-	if entryIdx < 0 || entryIdx >= len(v.moveEntries) {
-		return nil
-	}
-	target := v.moveEntries[entryIdx].Path
-	v.cursorMoveName = ""
-	return loadMoveDirCmd(target)
+	return nil
 }
 
 func (v *SessionsView) spawnSelected() tea.Cmd {
@@ -928,9 +1281,9 @@ func (v *SessionsView) handleBack() {
 }
 
 func (v *SessionsView) moveGoUp() tea.Cmd {
-	parent := filepath.Dir(v.moveBrowserDir)
-	if parent == "" || parent == v.moveBrowserDir {
-		return nil
+	parent, ok := parentWithinHome(v.moveBrowserDir)
+	if !ok {
+		return nil // at the $HOME ceiling (or outside the home tree)
 	}
 	// Land the cursor on the dir we just came from so it's easy to step back in.
 	v.cursorMoveName = filepath.Base(v.moveBrowserDir)
@@ -1004,11 +1357,11 @@ func ClipLinesToWidth(s string, width int) string {
 }
 
 // renderBanner produces the top three-box banner (Claude metrics, command
-// cheatsheet, ctui ASCII logo). Skipped on narrow terminals where the
+// cheatsheet, claudio ASCII logo). Skipped on narrow terminals where the
 // three columns would not fit.
 //
 // Rate-limit percentages prefer the real values Claude writes to the
-// statusline cache (only available when `ctui statusline install` has
+// statusline cache (only available when `claudio statusline install` has
 // wired our script into Claude's settings). When the cache is missing or
 // stale, we fall back to an approximation computed from JSONL aggregates
 // against a user-tunable cap, and mark those rows with "~est" so the user
@@ -1037,7 +1390,7 @@ func (v *SessionsView) renderBanner() string {
 	}
 
 	logo := []string{
-		bannerTitleStyle.Render("ctui"),
+		bannerTitleStyle.Render("claudio"),
 		logoStyle.Render(asciiLogo),
 	}
 
@@ -1201,6 +1554,33 @@ func (v *SessionsView) HelpLine() string {
 		prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render("new folder: ")
 		return prompt + v.moveCreateBuf + cursor
 	}
+	if v.mode == modeNew {
+		if v.newConfirmingOverwrite {
+			target := filepath.Join(v.newBase, strings.TrimSpace(v.newNameBuf))
+			warn := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214")).
+				Render(fmt.Sprintf("%s exists (no Claude sessions yet) — adopt it as a new project? ", pathutil.Display(target)))
+			return warn + renderHelp("[y] yes • [n / esc] cancel")
+		}
+		if v.newAskingLocation {
+			target := filepath.Join(v.newBase, strings.TrimSpace(v.newNameBuf))
+			head := fmt.Sprintf("create %s", pathutil.Display(target))
+			if len(v.newInheritGroups) > 0 {
+				head += fmt.Sprintf(" (group: %s)", strings.Join(v.newInheritGroups, ", "))
+			}
+			head += "? "
+			prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render(head)
+			return prompt + renderHelp("[y / ↵] yes • [n] pick another location • [esc] cancel")
+		}
+		cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
+		head := fmt.Sprintf("new project (base: %s", pathutil.Display(v.newBase))
+		if len(v.newInheritGroups) > 0 {
+			head += fmt.Sprintf(", group: %s", strings.Join(v.newInheritGroups, ", "))
+		}
+		head += "): "
+		prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render(head)
+		help := renderHelp("  •  [↵] next • [esc] cancel • [ctrl+d] change base")
+		return prompt + v.newNameBuf + cursor + help
+	}
 	switch v.mode {
 	case modeGroups:
 		return renderHelp("[↵/l] open • [d] describe • [r] refresh • [:] cmd • [↑↓/jk] nav")
@@ -1233,44 +1613,53 @@ func spinnerTickCmd() tea.Cmd {
 func (v *SessionsView) headerAndBody() (string, string) {
 	switch v.mode {
 	case modeGroups:
-		return renderHeader("ctui  ▸  :sessions"), v.table.View()
+		return renderHeader("claudio  ▸  :sessions"), v.table.View()
 	case modeDetail:
 		path := "(none)"
 		if v.selected != nil {
 			path = pathutil.Display(v.selected.Path)
 		}
-		return renderHeader("ctui  ▸  :sessions  ▸  " + path), v.table.View()
+		return renderHeader("claudio  ▸  :sessions  ▸  " + path), v.table.View()
 	case modeDescribeGroup:
-		return renderHeader("ctui  ▸  :describe group"), v.renderGroupCard()
+		return renderHeader("claudio  ▸  :describe group"), v.renderGroupCard()
 	case modeDescribeSession:
-		return renderHeader("ctui  ▸  :describe session"), v.renderSessionCard()
+		return renderHeader("claudio  ▸  :describe session"), v.renderSessionCard()
 	case modeConfirmDelete:
-		return renderHeader("ctui  ▸  :delete (confirm)"), v.renderConfirmDeleteCard()
+		return renderHeader("claudio  ▸  :delete (confirm)"), v.renderConfirmDeleteCard()
 	case modeTrash:
-		return renderHeader("ctui  ▸  :trash"), v.table.View()
+		return renderHeader("claudio  ▸  :trash"), v.table.View()
 	case modeConfirmRestore:
-		return renderHeader("ctui  ▸  :trash  ▸  restore (confirm)"), v.renderConfirmRestoreCard()
+		return renderHeader("claudio  ▸  :trash  ▸  restore (confirm)"), v.renderConfirmRestoreCard()
 	case modeMove:
-		title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("212")).
-			Render("ctui  ▸  :move  ▸  " + pathutil.Display(v.moveBrowserDir))
+		titleText := "claudio  ▸  :move  ▸  " + pathutil.Display(v.moveBrowserDir)
 		var subtitle string
-		if v.pendingMoveSession != nil {
+		switch {
+		case v.moveSelectingNewBase:
+			titleText = "claudio  ▸  :new  ▸  select base  ▸  " + pathutil.Display(v.moveBrowserDir)
+			subtitle = lipgloss.NewStyle().Faint(true).Render(
+				"picking base directory for new project — Enter on `[ use this directory ]` to confirm")
+		case v.pendingMoveSession != nil:
 			s := v.pendingMoveSession
 			subtitle = lipgloss.NewStyle().Faint(true).Render(
 				fmt.Sprintf("moving session %q (currently at %s)",
 					truncate(s.Title, 50), pathutil.Display(s.Cwd)))
 		}
+		title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("212")).Render(titleText)
 		header := title
 		if subtitle != "" {
 			header = title + "\n" + subtitle
 		}
 		return header, moveBorder.Render(v.table.View())
 	case modeConfirmMove:
-		return renderHeader("ctui  ▸  :move  ▸  confirm"), v.renderConfirmMoveCard()
+		return renderHeader("claudio  ▸  :move  ▸  confirm"), v.renderConfirmMoveCard()
 	case modeConfirmGroupDelete:
-		return renderHeader("ctui  ▸  :group delete  ▸  confirm"), v.renderConfirmGroupDeleteCard()
+		return renderHeader("claudio  ▸  :group delete  ▸  confirm"), v.renderConfirmGroupDeleteCard()
 	case modeHelp:
-		return renderHeader("ctui  ▸  :help"), v.renderHelpCard()
+		return renderHeader("claudio  ▸  :help"), v.renderHelpCard()
+	case modeNew:
+		// Reuse the groups view as the background; the prompt floats in
+		// the footer (HelpLine) like moveCreateMode's "new folder" input.
+		return renderHeader("claudio  ▸  :new"), v.table.View()
 	}
 	return "", ""
 }
@@ -1376,12 +1765,13 @@ func (v *SessionsView) renderHelpCard() string {
 		labelLine("  :trash", "open trash bin"),
 		labelLine("  :rename <name>", "rename project (or :rename \"\" to clear)"),
 		labelLine("  :move", "move session under cursor to a new cwd"),
+		labelLine("  :new", "create a new project + claude session under cursor's group"),
 		labelLine("  :delete", "delete session under cursor (with confirm)"),
 		labelLine("  :group create N", "create user-group"),
 		labelLine("  :group add N", "add cursor project to group (Tab completes)"),
 		labelLine("  :group rm N", "remove cursor project from group"),
 		labelLine("  :group delete N", "delete user-group (with confirm)"),
-		labelLine("  :q / :quit", "exit ctui"),
+		labelLine("  :q / :quit", "exit claudio"),
 		"",
 		cardValue.Render("KEYS"),
 		labelLine("  ↵ / l", "open / drill in / toggle user-group"),
@@ -1539,7 +1929,7 @@ func (v *SessionsView) rebuildTable() {
 	var cols []table.Column
 	var rows []table.Row
 	switch v.mode {
-	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete:
+	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeNew:
 		cols = groupColumns(v.width)
 		rows = v.groupRows()
 	case modeDetail, modeDescribeSession, modeConfirmDelete:
@@ -1591,7 +1981,7 @@ func (v *SessionsView) rebuildTable() {
 
 func columnLayoutKey(m viewMode) int {
 	switch m {
-	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete:
+	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeNew:
 		return 1
 	case modeDetail, modeDescribeSession, modeConfirmDelete:
 		return 2
@@ -1632,10 +2022,12 @@ func (v *SessionsView) captureCursor() {
 			v.cursorTrashID = v.trashEntries[idx].SessionID
 		}
 	case modeMove:
-		if idx == 0 {
-			v.cursorMoveName = ""
-		} else if idx-1 < len(v.moveEntries) {
-			v.cursorMoveName = v.moveEntries[idx-1].Name
+		if idx >= 0 && idx < len(v.moveRowItems) {
+			if it := v.moveRowItems[idx]; it.kind == moveRowDir {
+				v.cursorMoveName = it.entry.Name
+			} else {
+				v.cursorMoveName = ""
+			}
 		}
 	}
 }
@@ -1685,9 +2077,9 @@ func (v *SessionsView) restoreCursor() {
 			v.table.SetCursor(0)
 			return
 		}
-		for i, e := range v.moveEntries {
-			if e.Name == v.cursorMoveName {
-				v.table.SetCursor(i + 1)
+		for i, it := range v.moveRowItems {
+			if it.kind == moveRowDir && it.entry.Name == v.cursorMoveName {
+				v.table.SetCursor(i)
 				return
 			}
 		}
@@ -2012,12 +2404,70 @@ func moveColumns(termWidth int) []table.Column {
 }
 
 func (v *SessionsView) moveRows() []table.Row {
-	rows := make([]table.Row, 0, len(v.moveEntries)+1)
-	rows = append(rows, table.Row{moveSelectCurrentRow})
+	// Build the row model first (single source of truth shared with Enter
+	// dispatch and cursor capture/restore), then derive the table rows.
+	items := make([]moveRowItem, 0, len(v.moveEntries)+2)
+	if _, ok := parentWithinHome(v.moveBrowserDir); ok {
+		items = append(items, moveRowItem{kind: moveRowUp})
+	}
+	items = append(items, moveRowItem{kind: moveRowUseCurrent})
 	for _, e := range v.moveEntries {
-		rows = append(rows, table.Row{e.Name + "/"})
+		items = append(items, moveRowItem{kind: moveRowDir, entry: e})
+	}
+	v.moveRowItems = items
+
+	rows := make([]table.Row, 0, len(items))
+	for _, it := range items {
+		switch it.kind {
+		case moveRowUp:
+			rows = append(rows, table.Row{moveParentRow})
+		case moveRowUseCurrent:
+			rows = append(rows, table.Row{moveSelectCurrentRow})
+		case moveRowDir:
+			rows = append(rows, table.Row{it.entry.Name + "/"})
+		}
 	}
 	return rows
+}
+
+// clampToHome keeps a picker start directory within the navigable zone.
+// If dir is an ancestor of $HOME (e.g. /home, /), it's clamped down to
+// $HOME so the picker never opens above the ceiling. Dirs inside home, or
+// lateral to it (e.g. /opt/foo for an out-of-home project), are kept.
+func clampToHome(dir string) string {
+	home := pathutil.Home()
+	if home == "" || dir == home {
+		return dir
+	}
+	sep := string(filepath.Separator)
+	if strings.HasPrefix(dir, home+sep) {
+		return dir // inside home
+	}
+	if dir == sep || strings.HasPrefix(home, dir+sep) {
+		return home // dir is an ancestor of home → clamp down
+	}
+	return dir // lateral / outside, leave it
+}
+
+// parentWithinHome returns the parent of dir and whether navigating to it
+// is allowed. The picker is ceilinged at $HOME: you can walk up while
+// strictly inside home, but home itself is the top. Dirs outside home
+// (rare — a project under /opt, /srv) can't navigate up either, which
+// keeps the picker scoped to the user's home tree.
+func parentWithinHome(dir string) (string, bool) {
+	home := pathutil.Home()
+	if home == "" {
+		parent := filepath.Dir(dir)
+		return parent, parent != dir
+	}
+	if dir == home {
+		return "", false
+	}
+	parent := filepath.Dir(dir)
+	if parent == home || strings.HasPrefix(parent, home+string(filepath.Separator)) {
+		return parent, true
+	}
+	return "", false
 }
 
 func (v *SessionsView) trashRows() []table.Row {
@@ -2166,7 +2616,7 @@ func markLive(sessions []domain.SessionSummary, live []procs.LiveProcess) {
 
 func resumeCmd(cfg config.Config, cwd, sessionID string) tea.Cmd {
 	return func() tea.Msg {
-		err := terminal.Spawn(cfg, cwd, sessionID)
+		err := terminal.Spawn(cfg, cwd, sessionID, "")
 		return resumeMsg{sessionID: sessionID, err: err}
 	}
 }
@@ -2244,6 +2694,8 @@ func truncate(s string, n int) string {
 
 func humanInt(n int) string {
 	switch {
+	case n >= 1_000_000_000:
+		return fmt.Sprintf("%.1fB", float64(n)/1_000_000_000)
 	case n >= 1_000_000:
 		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
 	case n >= 1_000:

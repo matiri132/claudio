@@ -5,11 +5,11 @@ import (
 	"testing"
 )
 
-// Smoke test against a real JSONL — opt-in via CTUI_TEST_JSONL=<path>.
+// Smoke test against a real JSONL — opt-in via CLAUDIO_TEST_JSONL=<path>.
 func TestParseSummary_Smoke(t *testing.T) {
-	path := os.Getenv("CTUI_TEST_JSONL")
+	path := os.Getenv("CLAUDIO_TEST_JSONL")
 	if path == "" {
-		t.Skip("set CTUI_TEST_JSONL to a real transcript path to run")
+		t.Skip("set CLAUDIO_TEST_JSONL to a real transcript path to run")
 	}
 	s, err := ParseSummary(path)
 	if err != nil {

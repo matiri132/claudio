@@ -7,12 +7,12 @@ import (
 )
 
 // Detect picks a terminal name from the registry using, in order:
-//   1. $CTUI_TERMINAL
+//   1. $CLAUDIO_TERMINAL
 //   2. $TERM_PROGRAM  (set by kitty, wezterm, ghostty, vscode, ...)
 //   3. PATH probe in ProbeOrder
 // Returns "" if nothing usable is found.
 func Detect() string {
-	if v := strings.ToLower(strings.TrimSpace(os.Getenv("CTUI_TERMINAL"))); v != "" {
+	if v := strings.ToLower(strings.TrimSpace(os.Getenv("CLAUDIO_TERMINAL"))); v != "" {
 		if _, ok := Registry[v]; ok && inPath(v) {
 			return v
 		}

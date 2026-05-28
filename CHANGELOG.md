@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **ctui** are tracked here.
+All notable changes to **claudio** are tracked here.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project will adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
@@ -18,13 +18,13 @@ once tagged releases start. Until then everything lives under `[Unreleased]`.
   the countdown because we don't know when each window started.
 - **`internal/statusline` package** with an embedded bash script that
   hooks into Claude's `statusLine.command`, persists the per-session JSON
-  to `~/.cache/ctui/sessions/<session_id>.json`, and renders the usual
+  to `~/.cache/claudio/sessions/<session_id>.json`, and renders the usual
   folder / branch / model / context% / rate-limits line so Claude's UI
   doesn't regress.
-- **`ctui statusline install / uninstall / status`** subcommands. Install
-  is idempotent and runs automatically as part of `ctui init`. Uninstall
+- **`claudio statusline install / uninstall / status`** subcommands. Install
+  is idempotent and runs automatically as part of `claudio init`. Uninstall
   restores the previous `statusLine` value via a backup in
-  `~/.config/ctui/statusline-backup.json`.
+  `~/.config/claudio/statusline-backup.json`.
 - **Real rate-limit and context percentages** in the banner (5h, 7d) and
   in the detail table (per-session CTX column), read from the statusline
   cache. Color-coded by severity: green < 50, yellow 50-80, red >= 80.
@@ -35,22 +35,22 @@ once tagged releases start. Until then everything lives under `[Unreleased]`.
   `Enter` on `[ use this directory ]` to confirm, `Esc` to cancel.
   Hidden directories filtered out by default. Refuses to move live sessions.
 - **User-defined groups (`:group create/add/rm/delete`)** persisted to
-  `~/.config/ctui/projects.toml`. Visible in `:sessions` as expandable
+  `~/.config/claudio/projects.toml`. Visible in `:sessions` as expandable
   containers with `▼/▶` glyphs; default state is collapsed. Members are
   fully indented under their parent group. Auto-groups can belong to
   multiple user-groups (multi-tag model). `:group delete` shows a
   confirm modal listing each member's post-delete destination
   (`→ root` or `→ other-group`). Tab autocompletes existing group names.
 - **`:rename <name>` command** for cosmetic project renames, stored in
-  `~/.config/ctui/projects.toml`. `:rename ""` clears the override.
+  `~/.config/claudio/projects.toml`. `:rename ""` clears the override.
   Describe panel shows both the override and the auto-detected name.
 - **`:delete` + `:trash` with restore**: sessions move to
-  `~/.cache/ctui/trash/<uuid>/` as `transcript.jsonl.gz` plus a
+  `~/.cache/claudio/trash/<uuid>/` as `transcript.jsonl.gz` plus a
   `meta.json` sidecar. `:trash` lists deleted sessions with a confirm-
   restore flow. Refuses to delete live sessions; refuses to restore over
   an existing file. Two-step modal confirmations (`y`/`n`).
 - **K9s-style banner**: three rounded-border boxes (Claude metrics /
-  Cheatsheet / ctui ASCII logo) above the main table. Adapts
+  Cheatsheet / claudio ASCII logo) above the main table. Adapts
   proportionally to the terminal width (30/40/30 split) and hides cleanly
   when the viewport is too narrow (<100 cols) or too short (<24 rows).
 - **Body box** around the main table with a normal border that stretches
@@ -87,26 +87,26 @@ once tagged releases start. Until then everything lives under `[Unreleased]`.
   decoder), and filters `<synthetic>` model markers so the displayed
   model reflects the real one the user worked with.
 - **TOML config and cross-distro terminal launcher**: detects installed
-  terminal from `$CTUI_TERMINAL → $TERM_PROGRAM → $PATH` probe order.
+  terminal from `$CLAUDIO_TERMINAL → $TERM_PROGRAM → $PATH` probe order.
   Built-in registry covers kitty / alacritty / wezterm / ghostty / foot /
   konsole / gnome-terminal / xfce4-terminal / terminator / tilix / urxvt
-  / xterm / st. Per-spawn log at `~/.cache/ctui/last-spawn.log`.
+  / xterm / st. Per-spawn log at `~/.cache/claudio/last-spawn.log`.
 - **MIT LICENSE** and **README.md** with install steps, command and
   keybinding reference, config schemas, architecture sketch, and honest
   caveats.
-- **AUR PKGBUILD** (`packaging/aur/ctui-git/PKGBUILD`) for installation
-  via `yay -S ctui-git`. Builds latest `main` on each install, version
+- **AUR PKGBUILD** (`packaging/aur/claudio-git/PKGBUILD`) for installation
+  via `yay -S claudio-git`. Builds latest `main` on each install, version
   derived from `git rev-list --count + short hash`.
 
 ### Notes
 
-- Module path is `github.com/matiri132/ctui`; the public GitHub repo will
+- Module path is `github.com/matiri132/claudio`; the public GitHub repo will
   live at the same path.
 - Linux only. Live detection uses `/proc`; the terminal launcher targets
   X11/Wayland desktops.
 - Real rate-limit numbers require a Claude.ai Pro/Max subscription. On
   API-key plans the `rate_limits` field is absent from Claude's JSON and
-  ctui falls back to a JSONL-aggregate estimate tagged `~est`.
+  claudio falls back to a JSONL-aggregate estimate tagged `~est`.
 
 ## [0.1.0] - TBD
 

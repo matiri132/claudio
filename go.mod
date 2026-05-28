@@ -1,4 +1,4 @@
-module github.com/matiri132/ctui
+module github.com/matiri132/claudio
 
 go 1.24.2
 

@@ -10,11 +10,11 @@ import (
 	"sort"
 	"time"
 
-	"github.com/matiri132/ctui/internal/domain"
+	"github.com/matiri132/claudio/internal/domain"
 )
 
 // Entry is the on-disk metadata for a trashed session. Mirrored as meta.json
-// next to transcript.jsonl.gz inside ~/.cache/ctui/trash/<uuid>/.
+// next to transcript.jsonl.gz inside ~/.cache/claudio/trash/<uuid>/.
 type Entry struct {
 	SessionID      string    `json:"session_id"`
 	OriginalPath   string    `json:"original_path"`
@@ -31,7 +31,7 @@ type Entry struct {
 }
 
 func Root() string {
-	if v := os.Getenv("CTUI_TRASH"); v != "" {
+	if v := os.Getenv("CLAUDIO_TRASH"); v != "" {
 		return v
 	}
 	base := os.Getenv("XDG_CACHE_HOME")
@@ -39,7 +39,7 @@ func Root() string {
 		h, _ := os.UserHomeDir()
 		base = filepath.Join(h, ".cache")
 	}
-	return filepath.Join(base, "ctui", "trash")
+	return filepath.Join(base, "claudio", "trash")
 }
 
 // Send moves a session JSONL into the trash. Writes the gzipped transcript

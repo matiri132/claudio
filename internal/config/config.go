@@ -29,7 +29,7 @@ type ClaudeConfig struct {
 
 const (
 	// Reasonable default caps for the percentage gauge. Users on a different
-	// plan can override in ~/.config/ctui/config.toml.
+	// plan can override in ~/.config/claudio/config.toml.
 	defaultLimit5h int64 = 220_000_000
 	defaultLimit7d int64 = 1_000_000_000
 )
@@ -46,7 +46,7 @@ func Default() Config {
 }
 
 func Path() string {
-	if v := os.Getenv("CTUI_CONFIG"); v != "" {
+	if v := os.Getenv("CLAUDIO_CONFIG"); v != "" {
 		return v
 	}
 	base := os.Getenv("XDG_CONFIG_HOME")
@@ -54,7 +54,7 @@ func Path() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".config")
 	}
-	return filepath.Join(base, "ctui", "config.toml")
+	return filepath.Join(base, "claudio", "config.toml")
 }
 
 // Load reads the config file. Returns Default() and os.ErrNotExist if missing.

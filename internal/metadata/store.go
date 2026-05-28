@@ -31,7 +31,7 @@ type UserGroup struct {
 	Notes string `toml:"notes,omitempty"`
 }
 
-// Store is the in-memory view of ~/.config/ctui/projects.toml.
+// Store is the in-memory view of ~/.config/claudio/projects.toml.
 type Store struct {
 	entries map[string]Entry
 	groups  map[string]UserGroup
@@ -43,7 +43,7 @@ type fileSchema struct {
 }
 
 func Path() string {
-	if v := os.Getenv("CTUI_METADATA"); v != "" {
+	if v := os.Getenv("CLAUDIO_METADATA"); v != "" {
 		return v
 	}
 	base := os.Getenv("XDG_CONFIG_HOME")
@@ -51,7 +51,7 @@ func Path() string {
 		home, _ := os.UserHomeDir()
 		base = filepath.Join(home, ".config")
 	}
-	return filepath.Join(base, "ctui", "projects.toml")
+	return filepath.Join(base, "claudio", "projects.toml")
 }
 
 func Load() (*Store, error) {

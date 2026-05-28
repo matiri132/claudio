@@ -9,25 +9,30 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/matiri132/ctui/internal/config"
+	"github.com/matiri132/claudio/internal/config"
 )
 
-// LogPath returns the path where ctui writes diagnostics for each spawned
-// terminal. Lives under $XDG_CACHE_HOME/ctui (or ~/.cache/ctui).
+// LogPath returns the path where claudio writes diagnostics for each spawned
+// terminal. Lives under $XDG_CACHE_HOME/claudio (or ~/.cache/claudio).
 func LogPath() string {
 	base := os.Getenv("XDG_CACHE_HOME")
 	if base == "" {
 		h, _ := os.UserHomeDir()
 		base = filepath.Join(h, ".cache")
 	}
-	return filepath.Join(base, "ctui", "last-spawn.log")
+	return filepath.Join(base, "claudio", "last-spawn.log")
 }
 
-// Spawn launches a new terminal window running `claude --resume <sessionID>`
-// with its working directory set to cwd. The process is detached so closing
-// ctui does not kill it. If claude exits non-zero, the terminal pauses with a
-// `read` prompt so the user can read the error before the window closes.
-func Spawn(cfg config.Config, cwd, sessionID string) error {
+// Spawn launches a new terminal window running claude with cwd set. When
+// sessionID is non-empty, claude resumes that session via `--resume <id>`;
+// when empty, claude launches a fresh session in the given cwd (used by
+// `:new` for project bootstrap). If initialPrompt is non-empty, it's
+// passed as claude's positional prompt argument so the session opens with
+// that input already submitted (e.g. "/init" to kick off auto-analysis).
+// The process is detached so closing claudio does not kill it. If claude
+// exits non-zero, the terminal pauses with a `read` prompt so the user
+// can read the error before the window closes.
+func Spawn(cfg config.Config, cwd, sessionID, initialPrompt string) error {
 	if cwd == "" {
 		return errors.New("session has no recoverable cwd")
 	}
@@ -45,7 +50,7 @@ func Spawn(cfg config.Config, cwd, sessionID string) error {
 	logPath := LogPath()
 	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
 
-	script := buildScript(claudeBin, cwd, sessionID, logPath)
+	script := buildScript(claudeBin, cwd, sessionID, initialPrompt, logPath)
 	argv, err := resolveArgv(cfg, script)
 	if err != nil {
 		return err
@@ -66,11 +71,25 @@ func Spawn(cfg config.Config, cwd, sessionID string) error {
 	return nil
 }
 
-func buildScript(claudeBin, cwd, sessionID, logPath string) string {
+func buildScript(claudeBin, cwd, sessionID, initialPrompt, logPath string) string {
 	qBin := shellSingleQuote(claudeBin)
 	qCwd := shellSingleQuote(cwd)
-	qID := shellSingleQuote(sessionID)
 	qLog := shellSingleQuote(logPath)
+
+	// Resume an existing session when an id is provided; otherwise just run
+	// claude in cwd for a fresh session (used by `:new`).
+	claudeInvocation := qBin
+	sessionLog := "session=(new)"
+	if sessionID != "" {
+		qID := shellSingleQuote(sessionID)
+		claudeInvocation = qBin + " --resume " + qID
+		sessionLog = "session=" + qID
+	}
+	// Optional initial prompt (e.g. "/init" for auto-initialization on
+	// new projects). Passed as claude's positional [prompt] arg.
+	if initialPrompt != "" {
+		claudeInvocation += " " + shellSingleQuote(initialPrompt)
+	}
 
 	// The block deliberately avoids `exec` so bash stays alive to handle a
 	// non-zero exit code from claude with a `read` prompt — otherwise the
@@ -79,10 +98,10 @@ func buildScript(claudeBin, cwd, sessionID, logPath string) string {
 LOG=` + qLog + `
 mkdir -p "$(dirname "$LOG")"
 {
-  printf '[%s] spawn session=` + qID + ` cwd=` + qCwd + ` bin=` + qBin + `\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+  printf '[%s] spawn ` + sessionLog + ` cwd=` + qCwd + ` bin=` + qBin + `\n' "$(date '+%Y-%m-%d %H:%M:%S')"
 } >> "$LOG"
-cd ` + qCwd + ` || { echo "[ctui] cd failed" | tee -a "$LOG"; sleep 5; exit 2; }
-` + qBin + ` --resume ` + qID + `
+cd ` + qCwd + ` || { echo "[claudio] cd failed" | tee -a "$LOG"; sleep 5; exit 2; }
+` + claudeInvocation + `
 code=$?
 printf '[%s] exit=%d\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$code" >> "$LOG"
 if [ "$code" -ne 0 ]; then
@@ -105,7 +124,7 @@ func resolveArgv(cfg config.Config, cmd string) ([]string, error) {
 	}
 	name := strings.ToLower(strings.TrimSpace(cfg.Terminal.Name))
 	if name == "" {
-		return nil, errors.New("no terminal configured; run `ctui init` or set [terminal].name in config")
+		return nil, errors.New("no terminal configured; run `claudio init` or set [terminal].name in config")
 	}
 	spec, ok := Registry[name]
 	if !ok {

@@ -1,6 +1,6 @@
 # Backlog
 
-Identified-but-not-yet-implemented work for **ctui**. This file is the
+Identified-but-not-yet-implemented work for **claudio**. This file is the
 canonical place to capture "for-the-future" items so they don't vanish
 into chat scrollback. Add to it whenever a future task surfaces during
 development; pick the section that fits, or open a new one.
@@ -10,7 +10,7 @@ and delete it from here.
 
 ## Status fields not yet surfaced
 
-Fields Claude already emits in its status-line JSON that ctui caches but
+Fields Claude already emits in its status-line JSON that claudio caches but
 doesn't display yet. All "free" to wire up — the data is already on disk.
 
 - `cost.total_cost_usd` — dollars spent in this session. Highly visible
@@ -39,10 +39,80 @@ doesn't display yet. All "free" to wire up — the data is already on disk.
 
 Larger work items, often touching multiple packages.
 
-- **`ctui-lib` plugin / personal Claude resources library** — central
+- **`claudio-lib` plugin / personal Claude resources library** — central
   store for the user's custom agents, skills, slash commands, hooks
   shared across all engagements. The user has explicit interest here;
-  see project memory `project-ctui`.
+  see project memory `project-claudio`.
+- **`:check-redundant` command** — over a group of sessions (e.g. a
+  parent project that has spawned many sub-sessions), use `claude -p`
+  to ask Claude whether each candidate is subsumed by a designated
+  "hub" session. Output: per-session SUBSUMED/INDEPENDENT verdict +
+  one-line rationale, with multi-select to feed into `:delete`. Useful
+  for cleaning up exploratory child sessions that have been folded
+  into a parent context. See conversation 2026-05-19 for the manual
+  jq + claude -p workflow this would automate.
+- **Focus the existing terminal window when Enter is pressed on a live
+  session** — instead of the current "refusing to resume" warning, find
+  the window that owns the running claude process and bring it to the
+  front. New package `internal/windowfocus` with a `Focuser` interface
+  and detection that walks tools in order:
+    1. `wmctrl` (X11 native + XWayland — covers ~85% of cases including
+       most terminal emulators under Wayland that still use XWayland)
+    2. `xdotool` (same coverage, alternative)
+    3. `hyprctl dispatch focuswindow address:0x<id>` (Hyprland native)
+    4. `swaymsg [con_id=<id>] focus` (sway native)
+    5. `kdotool` / `qdbus` to KWin (KDE Wayland)
+  PID-walk gotcha: `s.LivePID` is the claude (node) process, but the
+  window belongs to the terminal emulator two or three levels up
+  (claude → bash → terminator/alacritty/etc.). The implementation
+  walks `/proc/<pid>/status` PPid until it finds a PID that owns a
+  window. Fallback to today's refuse-warning if no focuser is
+  available or the walk doesn't find a match (e.g. GNOME-Wayland
+  pure with no extension installed). See conversation 2026-05-22 for
+  the full feasibility analysis and tool matrix.
+- **`:new` templates — behavior-oriented project bootstraps**
+  Instead of always seeding a minimal CLAUDE.md, let the user pick a
+  template at the name prompt (`Ctrl+T` opens a floating picker). Each
+  template ships a directory whose contents are rendered (with minimal
+  `{{.Name}}` / `{{.Date}}` / `{{.User}}` substitution) into the new
+  project's root: CLAUDE.md, `.claude/agents/`, `.claude/skills/`,
+  `.claude/commands/`, optional hooks in `.claude/settings.json`, and
+  any other file the template wants to stage (e.g. `.gitignore`).
+
+  Templates live under `~/.local/share/claudio/templates/` (shipped
+  defaults installed by `claudio init`) with user overrides at
+  `~/.config/claudio/templates/`. Each has a `manifest.toml` with name,
+  description, tags, version, author.
+
+  The framing is **collaboration policy**, not tech-stack scaffolding.
+  Examples to ship as defaults:
+    * **blank** — empty CLAUDE.md (today's behavior).
+    * **4ds-fluency** — enforces the AI Fluency Framework's 4 Ds
+      (Delegation, Description, Discernment, Diligence). CLAUDE.md
+      sets the policy; skills `/delegate` `/discern` `/diligence`
+      formalize the checkpoints; SessionStart hook surfaces a banner.
+    * **tdd** — Claude refuses to write production code without an
+      explicit test plan first.
+    * **pair-programming** — Claude as junior dev: no 50+ line
+      outputs without a review checkpoint.
+    * **research** — long-context exploration with citation
+      discipline.
+
+  See conversation 2026-05-20 for the full 4ds-fluency template
+  content (CLAUDE.md text, skills bodies, hook config) and the
+  primitive-tradeoff table (CLAUDE.md vs skills vs agents vs hooks).
+
+  Implementation phases:
+    1. MVP — picker + copy engine + minimal templating + ship blank +
+       4ds-fluency as defaults.
+    2. CLI — `claudio template list / show / create <name>`.
+    3. Sharing — `claudio template install <git-url>` to pull remote
+       template repos; intersection with the `claudio-lib` plugin idea
+       (personal-library of agents/skills/commands/templates).
+
+  Honest caveats: templates are soft (Claude can be talked out of
+  rules), skills require user opt-in, CLAUDE.md uses context budget,
+  hard to A/B test discipline outcomes.
 - **Subagent visualization in describe** — Task tool runs live as
   sub-JSONLs under `~/.claude/projects/<encoded>/<uuid>/subagents/`. The
   session describe card could nest them under their parent with `↪`.
@@ -55,14 +125,14 @@ Larger work items, often touching multiple packages.
   wired in; replace the 5s polling tick with fsnotify so refreshes are
   immediate.
 - **Persistent collapse state** — user-group `▼/▶` state is in-memory
-  only and resets on ctui restart. Persist to a state file under
-  `~/.cache/ctui/`.
+  only and resets on claudio restart. Persist to a state file under
+  `~/.cache/claudio/`.
 - **Permanent delete from `:trash`** — currently you have to
-  `rm -rf ~/.cache/ctui/trash/<uuid>/`. `:purge` or `:delete!` with
+  `rm -rf ~/.cache/claudio/trash/<uuid>/`. `:purge` or `:delete!` with
   confirm.
 - **tmux backend** — original phase-3 idea: instead of always spawning a
   new terminal window, allow attaching to a persistent tmux session per
-  Claude run so they survive ctui crashes.
+  Claude run so they survive claudio crashes.
 - **`:help` slash command** — currently `?` opens the help card; the
   command-mode equivalent would be `:help` for discoverability.
 - **Screenshot in README** — the mockup is OK but real screenshots /
@@ -89,7 +159,7 @@ Smaller UX/quality-of-life improvements.
 
 ## Cross-platform
 
-ctui is Linux-only today. To support more OSes:
+claudio is Linux-only today. To support more OSes:
 
 - **macOS support** — live detection via `lsof` / `ps` instead of `/proc`;
   terminal launcher needs `osascript`/`open -a` paths for iTerm2 / Apple
@@ -111,7 +181,7 @@ ctui is Linux-only today. To support more OSes:
   fallback when the JSONL doesn't have a cwd field. For legacy sessions,
   consider attempting `os.Stat` on a few alternatives (split at each
   `-`) and picking the path that actually exists on disk.
-- **Concurrent ctui processes** — two ctui instances racing on
+- **Concurrent claudio processes** — two claudio instances racing on
   `projects.toml` could corrupt it. The atomic-temp-file write helps but
   isn't fully concurrent-safe. Acceptable for v1 (it's a per-user TUI),
   flag for the future.

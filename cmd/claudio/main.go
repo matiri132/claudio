@@ -8,11 +8,11 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/matiri132/ctui/internal/config"
-	"github.com/matiri132/ctui/internal/metadata"
-	"github.com/matiri132/ctui/internal/statusline"
-	"github.com/matiri132/ctui/internal/terminal"
-	"github.com/matiri132/ctui/internal/tui"
+	"github.com/matiri132/claudio/internal/config"
+	"github.com/matiri132/claudio/internal/metadata"
+	"github.com/matiri132/claudio/internal/statusline"
+	"github.com/matiri132/claudio/internal/terminal"
+	"github.com/matiri132/claudio/internal/tui"
 )
 
 func main() {
@@ -20,7 +20,7 @@ func main() {
 		switch os.Args[1] {
 		case "init":
 			if err := runInit(); err != nil {
-				fmt.Fprintln(os.Stderr, "ctui init:", err)
+				fmt.Fprintln(os.Stderr, "claudio init:", err)
 				os.Exit(1)
 			}
 			return
@@ -30,7 +30,7 @@ func main() {
 				sub = os.Args[2]
 			}
 			if err := runStatusline(sub); err != nil {
-				fmt.Fprintln(os.Stderr, "ctui statusline:", err)
+				fmt.Fprintln(os.Stderr, "claudio statusline:", err)
 				os.Exit(1)
 			}
 			return
@@ -38,7 +38,7 @@ func main() {
 			printHelp()
 			return
 		case "version", "-v", "--version":
-			fmt.Println("ctui 0.1.0")
+			fmt.Println("claudio 0.1.0")
 			return
 		default:
 			fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", os.Args[1])
@@ -49,16 +49,16 @@ func main() {
 
 	cfg, err := config.Load()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintln(os.Stderr, "ctui: warning loading config:", err)
+		fmt.Fprintln(os.Stderr, "claudio: warning loading config:", err)
 	}
 	meta, err := metadata.Load()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ctui: warning loading project metadata:", err)
+		fmt.Fprintln(os.Stderr, "claudio: warning loading project metadata:", err)
 	}
 
 	p := tea.NewProgram(tui.New(cfg, meta), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "ctui:", err)
+		fmt.Fprintln(os.Stderr, "claudio:", err)
 		os.Exit(1)
 	}
 }
@@ -85,13 +85,13 @@ func runInit() error {
 	// when the current statusLine already points to our script. Surface its
 	// status either way so the user sees the wiring as part of init output.
 	if statusline.IsInstalled() {
-		fmt.Println("statusline already wired (ctui)")
+		fmt.Println("statusline already wired (claudio)")
 	} else {
 		if err := statusline.Install(); err != nil {
 			// Don't fail init on this — the user may not have claude installed
 			// yet, or may not have an existing settings.json. Warn and continue.
 			fmt.Fprintf(os.Stderr, "warning: statusline install skipped: %v\n", err)
-			fmt.Fprintln(os.Stderr, "         run `ctui statusline install` later to enable real rate-limit gauges in the banner.")
+			fmt.Fprintln(os.Stderr, "         run `claudio statusline install` later to enable real rate-limit gauges in the banner.")
 		} else {
 			fmt.Printf("wired statusline at %s\n", statusline.ScriptPath())
 			fmt.Println("real rate-limit % will appear in the banner once claude renders its statusline next.")
@@ -106,9 +106,9 @@ func runStatusline(sub string) error {
 		if err := statusline.Install(); err != nil {
 			return err
 		}
-		fmt.Printf("installed ctui statusline at %s\n", statusline.ScriptPath())
+		fmt.Printf("installed claudio statusline at %s\n", statusline.ScriptPath())
 		fmt.Println("wired into ~/.claude/settings.json (previous statusLine, if any, backed up).")
-		fmt.Println("the next time claude renders its statusline, ctui will see the live rate-limit data.")
+		fmt.Println("the next time claude renders its statusline, claudio will see the live rate-limit data.")
 		return nil
 	case "uninstall":
 		if err := statusline.Uninstall(); err != nil {
@@ -121,7 +121,7 @@ func runStatusline(sub string) error {
 		if statusline.IsInstalled() {
 			fmt.Printf("installed: %s\n", statusline.ScriptPath())
 		} else {
-			fmt.Println("not installed. run `ctui statusline install` to wire ctui into Claude's statusline.")
+			fmt.Println("not installed. run `claudio statusline install` to wire claudio into Claude's statusline.")
 		}
 		if d, mtime, err := statusline.ReadData(); err == nil {
 			fmt.Printf("last cached: %s (mtime: %s)\n", statusline.CachePath(), mtime.Format("2006-01-02 15:04:05"))
@@ -140,17 +140,17 @@ func runStatusline(sub string) error {
 }
 
 func printHelp() {
-	fmt.Println(`ctui — TUI for Claude Code sessions
+	fmt.Println(`claudio — TUI for Claude Code sessions
 
 Usage:
-  ctui                     launch interactive TUI
-  ctui init                create ~/.config/ctui/config.toml with detected terminal
-  ctui statusline install  wire ctui's statusline into Claude (real rate-limit %)
-  ctui statusline uninstall  restore the previous statusline
-  ctui statusline status   show install state + last cached data
-  ctui version             print version
-  ctui help                show this message
+  claudio                     launch interactive TUI
+  claudio init                create ~/.config/claudio/config.toml with detected terminal
+  claudio statusline install  wire claudio's statusline into Claude (real rate-limit %)
+  claudio statusline uninstall  restore the previous statusline
+  claudio statusline status   show install state + last cached data
+  claudio version             print version
+  claudio help                show this message
 
-Config: ~/.config/ctui/config.toml (override with $CTUI_CONFIG)
-Override terminal at runtime with $CTUI_TERMINAL.`)
+Config: ~/.config/claudio/config.toml (override with $CLAUDIO_CONFIG)
+Override terminal at runtime with $CLAUDIO_TERMINAL.`)
 }
