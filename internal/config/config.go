@@ -11,6 +11,17 @@ import (
 type Config struct {
 	Terminal TerminalConfig `toml:"terminal"`
 	Claude   ClaudeConfig   `toml:"claude"`
+	New      NewConfig      `toml:"new"`
+}
+
+// NewConfig holds user-tunable defaults for the `:new` wizard. Today
+// only the default base directory is configurable; future templates
+// will plug in here (e.g. `default_template = "go-cli"`).
+type NewConfig struct {
+	// DefaultBase is the directory the wizard's "where do you want it"
+	// step pre-fills when there's no cursor context to derive a base
+	// from. Supports `~/` expansion. Empty falls back to $HOME.
+	DefaultBase string `toml:"default_base,omitempty"`
 }
 
 type TerminalConfig struct {
@@ -42,6 +53,7 @@ func Default() Config {
 			Limit5h: defaultLimit5h,
 			Limit7d: defaultLimit7d,
 		},
+		New: NewConfig{DefaultBase: "~/"},
 	}
 }
 

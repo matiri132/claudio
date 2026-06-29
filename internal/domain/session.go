@@ -3,6 +3,12 @@ package domain
 import "time"
 
 type SessionSummary struct {
+	// Backend is the identifier of the backend that owns this session
+	// ("claude", and in the future "kimi", etc.). Empty for legacy code
+	// paths that haven't been migrated yet; the multi-backend rollout
+	// will eliminate empty values once every producer sets it.
+	Backend string
+
 	ID                  string
 	Title               string
 	ProjectEncoded      string

@@ -20,6 +20,7 @@ import (
 	"github.com/matiri132/claudio/internal/mover"
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/procs"
+	"github.com/matiri132/claudio/internal/roadmap"
 	"github.com/matiri132/claudio/internal/statusline"
 	"github.com/matiri132/claudio/internal/terminal"
 	"github.com/matiri132/claudio/internal/trash"
@@ -33,6 +34,12 @@ type sessionsLoadedMsg struct {
 type trashLoadedMsg struct {
 	entries []trash.Entry
 	err     error
+}
+
+type roadmapLoadedMsg struct {
+	items []roadmap.Item
+	path  string
+	err   error
 }
 
 type refreshTickMsg struct{}
@@ -105,16 +112,30 @@ const (
 	modeMove
 	modeConfirmMove
 	modeConfirmGroupDelete
+	modeConfirmConsolidate
+	modeRoadmap
 	modeHelp
 	modeNew
 )
 
-// asciiLogo is the small claudio banner shown in the top-right of the screen.
-// 4 lines × 22 visible columns, fits a 26-wide bordered box.
-const asciiLogo = `  ___ _____ _   _ ___
- / __|_   _| | | |_ _|
-| (__  | | | |_| || |
- \___| |_|  \___/|___|`
+// consolidatePending holds the state for an in-flight :consolidate
+// confirmation. source is a copy (not a pointer) because the
+// underlying groups slice gets rebuilt on every refresh and we'd lose
+// the reference mid-confirmation otherwise.
+type consolidatePending struct {
+	source domain.Group
+	target string
+	count  int
+}
+
+// asciiLogo is the small claudio banner shown in the top-right of the
+// screen. 3 lines × 19 visible columns in box-drawing chars so CLAUDIO
+// reads recognizably even at the tighter banner widths. Figlet Standard
+// at 7 letters would be ~34 cols wide and not fit the 26-col content
+// area of the right banner box at 100-col terminals.
+const asciiLogo = `╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮
+│  │  ├─┤│ ││ │││ │
+╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯`
 
 var (
 	bannerBoxStyle = lipgloss.NewStyle().
@@ -138,6 +159,7 @@ var (
 	pctOKStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)
 	pctWarnStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
 	pctCritStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
+	pctStaleStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("244")) // gray, no bold — signals stale data
 )
 
 const (
@@ -229,6 +251,19 @@ var (
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(lipgloss.Color("87")).
 			Padding(0, 1)
+
+	// starredBoxStyle outlines the "★ Starred" panel above the main list.
+	// Gold border, distinct from the body box (gray) and the move picker
+	// (cyan), so the eye lands on starred items first.
+	starredBoxStyle = lipgloss.NewStyle().
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("220")).
+			Padding(0, 1)
+	starHotkeyStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("220")).
+			Bold(true)
+	starGlyphStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("220"))
 )
 
 type SessionsView struct {
@@ -244,22 +279,34 @@ type SessionsView struct {
 	pendingDelete      *domain.SessionSummary
 	pendingRestore     *trash.Entry
 	trashEntries       []trash.Entry
+	roadmapItems       []roadmap.Item
+	roadmapPath        string // resolved path of the BACKLOG.md that fed roadmapItems
+	cursorRoadmapID    string
 	pendingMoveSession *domain.SessionSummary
 	pendingMoveDest    string
+	pendingConsolidate *consolidatePending
 	pendingGroupDelete string
 	// :new state
 	newBase                string   // resolved base directory for the new project
 	newNameBuf             string   // name buffer being typed at the footer prompt
 	newInheritGroups       []string // user-groups inherited from the cursor context
 	moveSelectingNewBase   bool     // true while the picker is being reused by :new
+	newAskingType          bool     // step 0: pick session-in-project vs new-project
 	newAskingLocation      bool     // true when y/N confirming the recommended base
+	newAskingDescription   bool     // true when typing the project description (used as /init arg)
+	newAskingTask          bool     // session-flow: typing an optional initial task
 	newConfirmingOverwrite bool     // true when prompting y/N to reuse an existing dir
+	newDescBuf             string   // buffer for the description (step 3 of the wizard)
+	newTaskBuf             string   // session-flow: initial task prompt buffer
+	newTargetProject       *domain.Group // for session-flow: which existing project to drop into
 	moveBrowserDir     string
 	moveEntries        []moveEntry
 	moveCreateMode     bool
 	moveCreateBuf      string
 	cursorMoveName     string
 	moveRowItems       []moveRowItem
+	starredSessions    []domain.SessionSummary // populated each refresh, sorted by LastActivity desc
+	hideStarred        bool                    // mirrors meta.HideStarred(); toggle via :starred
 	displayRows        []displayRow
 	expandedGroups     map[string]bool
 	helpReturnTo       viewMode
@@ -413,9 +460,15 @@ func (v *SessionsView) RemoveCursorFromGroup(name string) {
 // a separate `:group add` step.
 func (v *SessionsView) RequestNew() error {
 	var (
-		base     string
-		inherit  []string
+		base       string
+		inherit    []string
+		hostingPrj *domain.Group // non-nil when there's an existing project the user could drop a session into
 	)
+	// Remember where the user invoked `:new` from — the project-list
+	// (modeGroups) is ambiguous (session-here vs new-project), but the
+	// session-list of a project (modeDetail) is not (always a new
+	// session). We branch on this after settling base/inherit below.
+	origin := v.mode
 	switch v.mode {
 	case modeGroups:
 		if g := v.CursorGroup(); g != nil {
@@ -423,36 +476,86 @@ func (v *SessionsView) RequestNew() error {
 			if v.meta != nil {
 				inherit = v.meta.ProjectGroups(g.Path)
 			}
+			hostingPrj = g
 		} else if ug := v.CursorUserGroup(); ug != nil {
 			shortest := shortestMemberPath(ug)
 			if shortest != "" {
 				base = filepath.Dir(shortest)
 			} else {
-				base = pathutil.Home()
+				base = configuredDefaultBase(v.cfg)
 			}
 			inherit = []string{ug.Name}
 		} else {
-			return fmt.Errorf(":new needs a project (or group) row under the cursor")
+			// No cursor → fall back to the configured default base so
+			// `:new` always works, even from an empty view.
+			base = configuredDefaultBase(v.cfg)
 		}
 	case modeDetail:
-		if v.selected == nil {
-			return fmt.Errorf(":new needs a project context")
-		}
-		base = filepath.Dir(v.selected.Path)
-		if v.meta != nil {
-			inherit = v.meta.ProjectGroups(v.selected.Path)
+		if v.selected != nil {
+			base = filepath.Dir(v.selected.Path)
+			if v.meta != nil {
+				inherit = v.meta.ProjectGroups(v.selected.Path)
+			}
+			hostingPrj = v.selected
+		} else {
+			base = configuredDefaultBase(v.cfg)
 		}
 	default:
 		return fmt.Errorf(":new only works from :sessions or detail view")
 	}
 	if fi, err := os.Stat(base); err != nil || !fi.IsDir() {
-		return fmt.Errorf("base dir does not exist: %s", base)
+		base = pathutil.Home()
 	}
 	v.newBase = clampToHome(base)
 	v.newNameBuf = ""
+	v.newDescBuf = ""
+	v.newTaskBuf = ""
+	v.newAskingType = false
+	v.newAskingLocation = false
+	v.newAskingDescription = false
+	v.newAskingTask = false
+	v.newConfirmingOverwrite = false
 	v.newInheritGroups = inherit
+	v.newTargetProject = nil
 	v.mode = modeNew
+	// Branch on (origin, hostingPrj):
+	//   - modeDetail with a host    → already inside a project, `:new`
+	//     unambiguously means "new session here". Skip step 0 and
+	//     drop straight into the task-typing prompt.
+	//   - modeGroups with a host    → ambiguous; surface step 0 so
+	//     the user picks session vs project.
+	//   - no host (any origin)      → only project creation makes
+	//     sense; skip step 0 entirely.
+	if hostingPrj != nil {
+		v.newTargetProject = hostingPrj
+		if origin == modeDetail {
+			v.newAskingTask = true
+		} else {
+			v.newAskingType = true
+		}
+	}
 	return nil
+}
+
+// configuredDefaultBase resolves cfg.New.DefaultBase to an absolute path,
+// expanding `~/` and falling back to $HOME on empty or invalid input.
+// The wizard uses this when no cursor context provides a smarter
+// starting base.
+func configuredDefaultBase(cfg config.Config) string {
+	raw := strings.TrimSpace(cfg.New.DefaultBase)
+	if raw == "" {
+		return pathutil.Home()
+	}
+	if raw == "~" {
+		return pathutil.Home()
+	}
+	if strings.HasPrefix(raw, "~/") {
+		return filepath.Join(pathutil.Home(), raw[2:])
+	}
+	if filepath.IsAbs(raw) {
+		return raw
+	}
+	return filepath.Join(pathutil.Home(), raw)
 }
 
 // RequestNewNamed is like RequestNew but skips the name-typing prompt and
@@ -470,6 +573,11 @@ func (v *SessionsView) RequestNewNamed(name string) error {
 		v.exitNew()
 		return fmt.Errorf("project name contains invalid characters (no slashes)")
 	}
+	// Inline name means the user explicitly typed a project name → skip
+	// the session-vs-project disambiguation and land on the location
+	// confirm step. The session flow has its own verbs/UX (no name).
+	v.newAskingType = false
+	v.newTargetProject = nil
 	v.newNameBuf = name
 	v.newAskingLocation = true
 	return nil
@@ -563,6 +671,18 @@ func (v *SessionsView) OpenTrash() tea.Cmd {
 	return tea.Batch(loadTrashCmd(), spinnerTickCmd())
 }
 
+// OpenRoadmap switches to the roadmap view and triggers a load of
+// BACKLOG.md. The view is an interactive read of the canonical
+// backlog file (resolved via roadmap.DefaultPath) — users can flag
+// and upvote items, and the per-item state persists in projects.toml.
+func (v *SessionsView) OpenRoadmap() tea.Cmd {
+	v.mode = modeRoadmap
+	v.cursorRoadmapID = ""
+	v.rebuildTable()
+	v.refreshing = true
+	return tea.Batch(loadRoadmapCmd(), spinnerTickCmd())
+}
+
 // RequestMove validates the cursor session and opens the directory picker
 // starting at the parent of the session's current cwd. Returns an error
 // suitable for the status line if the request can't proceed.
@@ -589,6 +709,90 @@ func (v *SessionsView) RequestMove() (tea.Cmd, error) {
 	v.rebuildTable()
 	v.refreshing = true
 	return tea.Batch(loadMoveDirCmd(startDir), spinnerTickCmd()), nil
+}
+
+// RequestMoveTo is the inline variant of RequestMove: bypasses the
+// filesystem browser by accepting a typed target. Validates the
+// target and jumps straight to modeConfirmMove with the same pending
+// state the browser path would have set, so the existing confirm
+// card and execution path are reused unchanged.
+func (v *SessionsView) RequestMoveTo(target string) (tea.Cmd, error) {
+	s := v.CursorSession()
+	if s == nil {
+		return nil, fmt.Errorf(":move-to needs a session row (in detail or describe view)")
+	}
+	if s.Live {
+		return nil, fmt.Errorf("session is live (pid %d) — refusing to move", s.LivePID)
+	}
+	abs, err := resolveTargetCwd(target, s.Cwd)
+	if err != nil {
+		return nil, err
+	}
+	if abs == s.Cwd {
+		return nil, fmt.Errorf("session is already at %s", abs)
+	}
+	cp := *s
+	v.pendingMoveSession = &cp
+	v.pendingMoveDest = abs
+	v.mode = modeConfirmMove
+	return nil, nil
+}
+
+// RequestConsolidate validates the cursor group and the typed target,
+// then opens the consolidate-confirm card. The target is resolved
+// with `~/` expansion and `..` relative to the source group's cwd, so
+// the common case (merge a sub-dir project into its parent) reads as
+// `:consolidate ..` when the cursor is on the sub-dir group.
+func (v *SessionsView) RequestConsolidate(target string) (tea.Cmd, error) {
+	g := v.CursorGroup()
+	if g == nil {
+		return nil, fmt.Errorf(":consolidate needs a project row (cursor on a group in :sessions view)")
+	}
+	if g.LiveSessions > 0 {
+		return nil, fmt.Errorf("project has %d live session(s) — close them before consolidating", g.LiveSessions)
+	}
+	abs, err := resolveTargetCwd(target, g.Path)
+	if err != nil {
+		return nil, err
+	}
+	if abs == g.Path {
+		return nil, fmt.Errorf("target is the same as the source (%s)", abs)
+	}
+	v.pendingConsolidate = &consolidatePending{
+		source: *g,
+		target: abs,
+		count:  len(g.Sessions),
+	}
+	v.mode = modeConfirmConsolidate
+	return nil, nil
+}
+
+// resolveTargetCwd takes the user-typed target and returns an
+// absolute existing directory. Supports `~/` for home and `..` (or
+// `../...`) relative to `relativeTo` so users on a sub-dir project
+// can type the parent without retyping the full path.
+func resolveTargetCwd(input, relativeTo string) (string, error) {
+	s := strings.TrimSpace(input)
+	if s == "" {
+		return "", fmt.Errorf("target is empty")
+	}
+	if s == "~" {
+		s = pathutil.Home()
+	} else if strings.HasPrefix(s, "~/") {
+		s = filepath.Join(pathutil.Home(), s[2:])
+	}
+	if !filepath.IsAbs(s) {
+		base := relativeTo
+		if base == "" {
+			base = pathutil.Home()
+		}
+		s = filepath.Join(base, s)
+	}
+	s = filepath.Clean(s)
+	if fi, err := os.Stat(s); err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("%s is not an existing directory", s)
+	}
+	return s, nil
 }
 
 func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
@@ -632,8 +836,20 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				v.mode = modeHelp
 			}
 			return v, nil
+		case "s":
+			if v.mode == modeDetail || v.mode == modeDescribeSession {
+				return v, v.toggleStarOnCursor()
+			}
+		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			if v.starredPanelMode() && !v.hideStarred {
+				return v, v.resumeStarred(int(m.String()[0]-'1'))
+			}
+		case "!", "@", "#", "$", "%", "^", "&", "*", "(":
+			if v.starredPanelMode() && !v.hideStarred {
+				return v, v.unstarStarredAt(shiftDigitIndex(m.String()))
+			}
 		case "j", "k":
-			if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash || v.mode == modeMove {
+			if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash || v.mode == modeMove || v.mode == modeRoadmap {
 				if m.String() == "j" {
 					v.table.MoveDown(1)
 				} else {
@@ -642,12 +858,24 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				v.captureCursor()
 			}
 			return v, nil
+		case "+":
+			if v.mode == modeRoadmap {
+				return v, v.adjustRoadmapVote(1)
+			}
+		case "-":
+			if v.mode == modeRoadmap {
+				return v, v.adjustRoadmapVote(-1)
+			}
+		case "f":
+			if v.mode == modeRoadmap {
+				return v, v.toggleRoadmapFlag()
+			}
 		case "y":
-			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore || v.mode == modeConfirmMove || v.mode == modeConfirmGroupDelete {
+			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore || v.mode == modeConfirmMove || v.mode == modeConfirmGroupDelete || v.mode == modeConfirmConsolidate {
 				return v, v.handleYes()
 			}
 		case "n":
-			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore || v.mode == modeConfirmMove || v.mode == modeConfirmGroupDelete {
+			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore || v.mode == modeConfirmMove || v.mode == modeConfirmGroupDelete || v.mode == modeConfirmConsolidate {
 				v.handleBack()
 				return v, nil
 			}
@@ -695,6 +923,10 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				v.mode = modeGroups
 			}
 		}
+		if v.meta != nil {
+			v.hideStarred = v.meta.HideStarred()
+		}
+		v.refreshStarred()
 		v.rebuildTable()
 	case trashLoadedMsg:
 		v.refreshing = false
@@ -708,6 +940,14 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				v.mode = modeTrash
 			}
 		}
+		v.rebuildTable()
+	case roadmapLoadedMsg:
+		v.refreshing = false
+		v.roadmapPath = m.path
+		if m.err != nil {
+			v.Error("load roadmap failed: " + m.err.Error())
+		}
+		v.roadmapItems = v.sortRoadmap(m.items)
 		v.rebuildTable()
 	case resumeMsg:
 		if m.err != nil {
@@ -774,6 +1014,23 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		v.selected = nil
 		v.refreshing = true
 		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
+	case consolidateResultMsg:
+		v.refreshing = false
+		switch {
+		case m.err != nil && m.moved == 0:
+			v.Error("consolidate failed: " + m.err.Error())
+		case m.err != nil:
+			v.Warn(fmt.Sprintf("consolidated %d/%d sessions into %s (with errors: %v)",
+				m.moved, m.total, pathutil.Display(m.target), m.err))
+		default:
+			v.Info(fmt.Sprintf("consolidated %d sessions: %s → %s",
+				m.moved, pathutil.Display(m.source), pathutil.Display(m.target)))
+		}
+		v.pendingConsolidate = nil
+		v.mode = modeGroups
+		v.selected = nil
+		v.refreshing = true
+		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
 	case toastTickMsg:
 		if v.currentToast != nil && time.Now().After(v.currentToast.Expiry) {
 			v.currentToast = nil
@@ -811,31 +1068,121 @@ func (v *SessionsView) exitMove() {
 }
 
 func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
-	// Overwrite-confirmation sub-state: dir exists with no Claude sessions
-	// and the user has to say y/n before we proceed.
+	// Step 0: cursor on an existing project — `:new` is ambiguous, the
+	// user picks session-in-this-project vs new-project.
+	if v.newAskingType {
+		switch k.String() {
+		case "s", "S":
+			v.newAskingType = false
+			v.newAskingTask = true
+			return nil
+		case "p", "P":
+			v.newAskingType = false
+			v.newTargetProject = nil // taking the project-creation path; drop the host
+			return nil
+		case "esc":
+			v.exitNew()
+		}
+		return nil
+	}
+
+	// Session-flow step 1: typing the optional initial task for a new
+	// session in an existing project. Enter launches with the typed
+	// task (or nothing if empty — claude opens without an initial
+	// prompt). No /init here: that's project-creation territory.
+	if v.newAskingTask {
+		switch k.String() {
+		case "enter":
+			return v.spawnSessionInProject()
+		case "esc":
+			v.exitNew()
+			return nil
+		case "backspace":
+			if v.newTaskBuf == "" {
+				// Pop back to step 0 instead of exiting so the user can
+				// re-pick session vs project without losing their place.
+				v.newAskingTask = false
+				v.newAskingType = true
+				return nil
+			}
+			v.newTaskBuf = v.newTaskBuf[:len(v.newTaskBuf)-1]
+			return nil
+		case "space":
+			v.newTaskBuf += " "
+			return nil
+		default:
+			s := k.String()
+			if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
+				v.newTaskBuf += s
+			}
+			return nil
+		}
+	}
+
+	// Step 4 (conditional): dir exists with no Claude sessions and the
+	// user has to say y/n before we adopt it. Set by commitDescription.
 	if v.newConfirmingOverwrite {
 		switch k.String() {
 		case "y", "Y":
 			v.newConfirmingOverwrite = false
 			name := strings.TrimSpace(v.newNameBuf)
 			target := filepath.Join(v.newBase, name)
-			return v.createAndSpawn(target, name)
+			return v.createAndSpawn(target, name, v.newDescBuf)
 		case "n", "N", "esc":
 			v.exitNew()
 		}
 		return nil
 	}
-	// Location-confirmation sub-state: name is set, asking y/n on the
-	// recommended base. Reached either after Enter on the name prompt or
-	// directly when invoked as `:new <name>` (the name was given so we
-	// skip the typing step).
+
+	// Step 3: typing the project description. Sent to claude as the
+	// argument of /init (so /init never runs empty). Refuses to advance
+	// on blank input — the whole point of this step is forcing a
+	// non-empty seed for the analysis.
+	if v.newAskingDescription {
+		switch k.String() {
+		case "enter":
+			if strings.TrimSpace(v.newDescBuf) == "" {
+				v.Warn("description is empty — claudio refuses to launch /init blank")
+				return nil
+			}
+			v.newAskingDescription = false
+			return v.commitDescription()
+		case "esc":
+			v.exitNew()
+			return nil
+		case "backspace":
+			if v.newDescBuf == "" {
+				// Pop back to the location-confirm step instead of
+				// exiting entirely so the user can adjust without
+				// re-typing name + base from scratch.
+				v.newAskingDescription = false
+				v.newAskingLocation = true
+				return nil
+			}
+			v.newDescBuf = v.newDescBuf[:len(v.newDescBuf)-1]
+			return nil
+		case "space":
+			v.newDescBuf += " "
+			return nil
+		default:
+			s := k.String()
+			if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
+				v.newDescBuf += s
+			}
+			return nil
+		}
+	}
+
+	// Step 2: name is set, asking y/n on the suggested base. Reached
+	// after Enter on the name prompt (or directly when invoked as
+	// `:new <name>`).
 	if v.newAskingLocation {
 		switch k.String() {
 		case "y", "Y", "enter":
 			v.newAskingLocation = false
-			return v.commitNew()
+			v.newAskingDescription = true
+			return nil
 		case "n", "N":
-			// Open the picker to choose a different base.
 			v.newAskingLocation = false
 			v.moveSelectingNewBase = true
 			v.moveBrowserDir = v.newBase
@@ -848,15 +1195,13 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 		}
 		return nil
 	}
+
+	// Step 1 (default): typing the project name.
 	switch k.String() {
 	case "esc":
 		v.exitNew()
 		return nil
 	case "enter":
-		// Transition from name typing to location confirmation if the name
-		// looks usable. commitNew handles full validation; here we just
-		// short-circuit empty/blank names so the user can correct without
-		// leaving the prompt.
 		if strings.TrimSpace(v.newNameBuf) == "" {
 			v.Warn("project name is empty")
 			return nil
@@ -868,9 +1213,6 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 		v.newAskingLocation = true
 		return nil
 	case "ctrl+d":
-		// Hop into the directory picker (modeMove) with the "selecting new
-		// base" flag set so the confirm action routes back to modeNew with
-		// the picked dir as v.newBase.
 		v.moveSelectingNewBase = true
 		v.moveBrowserDir = v.newBase
 		v.cursorMoveName = ""
@@ -900,45 +1242,83 @@ func (v *SessionsView) exitNew() {
 	v.mode = modeGroups
 	v.newBase = ""
 	v.newNameBuf = ""
+	v.newDescBuf = ""
+	v.newTaskBuf = ""
 	v.newInheritGroups = nil
+	v.newTargetProject = nil
 	v.moveSelectingNewBase = false
+	v.newAskingType = false
 	v.newAskingLocation = false
+	v.newAskingDescription = false
+	v.newAskingTask = false
 	v.newConfirmingOverwrite = false
 }
 
-func (v *SessionsView) commitNew() tea.Cmd {
+// spawnSessionInProject launches a fresh claude run inside the cursor
+// project's cwd. No --resume (it's a new session), no /init (the
+// project already has its CLAUDE.md). The typed task, if any, becomes
+// claude's first user message; empty means claude opens blank and the
+// user takes it from there.
+func (v *SessionsView) spawnSessionInProject() tea.Cmd {
+	if v.newTargetProject == nil {
+		v.Error("internal: no target project recorded for new session")
+		v.exitNew()
+		return nil
+	}
+	cwd := v.newTargetProject.Path
+	task := strings.TrimSpace(v.newTaskBuf)
+	if fi, err := os.Stat(cwd); err != nil || !fi.IsDir() {
+		v.Error("project cwd no longer exists: " + pathutil.Display(cwd))
+		v.exitNew()
+		return nil
+	}
+	v.Info("launching new session in " + pathutil.Display(cwd))
+	v.exitNew()
+	v.refreshing = true
+	return tea.Batch(spawnNewSessionCmd(v.cfg, cwd, task), spinnerTickCmd())
+}
+
+// spawnNewSessionCmd is the session-flow analogue of spawnNewCmd:
+// fresh session in an existing project. Critically does NOT inject
+// /init (which is project-creation specific). The task is passed
+// verbatim as the initial prompt; empty task means claude opens blank.
+func spawnNewSessionCmd(cfg config.Config, cwd, task string) tea.Cmd {
+	return func() tea.Msg {
+		err := terminal.Spawn(cfg, cwd, "", task)
+		return newProjectMsg{path: cwd, err: err}
+	}
+}
+
+// commitDescription is the tail of the wizard: name + base + description
+// are all set, now decide whether the target dir is adoptable (existing
+// dir with no Claude sessions → ask y/n) or fresh (proceed immediately).
+func (v *SessionsView) commitDescription() tea.Cmd {
 	name := strings.TrimSpace(v.newNameBuf)
-	if name == "" {
-		v.Warn("project name is empty")
-		return nil
-	}
-	if strings.ContainsAny(name, "/\x00") {
-		v.Warn("project name contains invalid characters (no slashes)")
-		return nil
-	}
 	target := filepath.Join(v.newBase, name)
 
-	// If the dir already exists, branch on whether Claude has any
-	// transcripts for that cwd. With sessions → refuse (it's an active
-	// project, the user should :sessions into it). Without sessions →
-	// prompt for y/N so the user can "adopt" an empty or CLAUDE.md-only
-	// directory as a new project.
+	// If the dir exists, branch on whether Claude already has
+	// transcripts there. With sessions → refuse (active project, the
+	// user should :sessions into it). Without sessions → ask y/N so
+	// the user can adopt an empty or CLAUDE.md-only directory.
 	if _, err := os.Stat(target); err == nil {
 		if hasClaudeSessionsAt(target) {
 			v.Warn(fmt.Sprintf("%s already has Claude sessions — open it via :sessions", pathutil.Display(target)))
+			v.exitNew()
 			return nil
 		}
 		v.newConfirmingOverwrite = true
 		return nil
 	}
-	return v.createAndSpawn(target, name)
+	return v.createAndSpawn(target, name, v.newDescBuf)
 }
 
 // createAndSpawn is the common tail of :new: mkdir (idempotent), seed
 // CLAUDE.md only when it's missing (never overwrite a pre-existing one),
 // register the new project under any inherited user-groups, and launch
-// claude in the target dir.
-func (v *SessionsView) createAndSpawn(target, name string) tea.Cmd {
+// claude in the target dir. `desc` is the project description the user
+// typed in step 3 — it becomes the argument of `/init` so claude's
+// auto-analyzer gets non-empty seed text.
+func (v *SessionsView) createAndSpawn(target, name, desc string) tea.Cmd {
 	if err := os.MkdirAll(target, 0o755); err != nil {
 		v.Error("create dir failed: " + err.Error())
 		return nil
@@ -972,7 +1352,7 @@ func (v *SessionsView) createAndSpawn(target, name string) tea.Cmd {
 	v.Info(msg)
 	v.exitNew()
 	v.refreshing = true
-	return tea.Batch(spawnNewCmd(v.cfg, target), spinnerTickCmd())
+	return tea.Batch(spawnNewCmd(v.cfg, target, desc), spinnerTickCmd())
 }
 
 // hasClaudeSessionsAt reports whether Claude has at least one transcript
@@ -999,12 +1379,18 @@ type newProjectMsg struct {
 	err  error
 }
 
-func spawnNewCmd(cfg config.Config, cwd string) tea.Cmd {
+func spawnNewCmd(cfg config.Config, cwd, desc string) tea.Cmd {
 	return func() tea.Msg {
-		// "/init" runs claude's auto-init slash command on first turn so
-		// the new project gets an analysis pass without the user having
-		// to type it explicitly.
-		err := terminal.Spawn(cfg, cwd, "", "/init")
+		// Compose `/init <description>` as the first prompt so claude's
+		// auto-analyzer has user-provided context (it never runs blank).
+		// The description is required by the wizard so trimmed-empty
+		// shouldn't reach here, but the guard keeps the contract local
+		// to spawn rather than relying on caller hygiene.
+		prompt := "/init"
+		if d := strings.TrimSpace(desc); d != "" {
+			prompt = "/init " + d
+		}
+		err := terminal.Spawn(cfg, cwd, "", prompt)
 		return newProjectMsg{path: cwd, err: err}
 	}
 }
@@ -1062,11 +1448,14 @@ func (v *SessionsView) commitMoveCreate() tea.Cmd {
 func (v *SessionsView) refreshCmd() tea.Cmd {
 	v.refreshing = true
 	var loadCmd tea.Cmd
-	if v.mode == modeTrash || v.mode == modeConfirmRestore {
+	switch {
+	case v.mode == modeTrash || v.mode == modeConfirmRestore:
 		loadCmd = loadTrashCmd()
-	} else if v.mode == modeMove {
+	case v.mode == modeMove:
 		loadCmd = loadMoveDirCmd(v.moveBrowserDir)
-	} else {
+	case v.mode == modeRoadmap:
+		loadCmd = loadRoadmapCmd()
+	default:
 		loadCmd = loadSessionsCmd()
 	}
 	return tea.Batch(loadCmd, spinnerTickCmd())
@@ -1120,6 +1509,13 @@ func (v *SessionsView) handleMoveEnter() tea.Cmd {
 			v.newBase = v.moveBrowserDir
 			v.moveSelectingNewBase = false
 			v.mode = modeNew
+			// Re-enter the location-confirm step with the freshly
+			// picked base so the user reconfirms before advancing
+			// to the description prompt (and isn't dropped back
+			// into name typing with their name still in the buffer).
+			if strings.TrimSpace(v.newNameBuf) != "" {
+				v.newAskingLocation = true
+			}
 			return nil
 		}
 		v.pendingMoveDest = v.moveBrowserDir
@@ -1217,8 +1613,37 @@ func (v *SessionsView) handleYes() tea.Cmd {
 		v.mode = modeGroups
 		v.rebuildTable()
 		return nil
+	case modeConfirmConsolidate:
+		if v.pendingConsolidate == nil {
+			v.mode = modeGroups
+			return nil
+		}
+		p := *v.pendingConsolidate
+		v.refreshing = true
+		return tea.Batch(consolidateCmd(p.source, p.target), spinnerTickCmd())
 	}
 	return nil
+}
+
+func consolidateCmd(g domain.Group, target string) tea.Cmd {
+	return func() tea.Msg {
+		moved, err := mover.ConsolidateGroup(g, target)
+		return consolidateResultMsg{
+			source: g.Path,
+			target: target,
+			moved:  moved,
+			total:  len(g.Sessions),
+			err:    err,
+		}
+	}
+}
+
+type consolidateResultMsg struct {
+	source string
+	target string
+	moved  int
+	total  int
+	err    error
 }
 
 func (v *SessionsView) handleDescribe() {
@@ -1263,10 +1688,17 @@ func (v *SessionsView) handleBack() {
 	case modeConfirmGroupDelete:
 		v.mode = modeGroups
 		v.pendingGroupDelete = ""
+	case modeConfirmConsolidate:
+		v.mode = modeGroups
+		v.pendingConsolidate = nil
 	case modeHelp:
 		v.mode = v.helpReturnTo
 	case modeTrash:
 		v.mode = modeGroups
+		v.rebuildTable()
+	case modeRoadmap:
+		v.mode = modeGroups
+		v.cursorRoadmapID = ""
 		v.rebuildTable()
 	case modeDetail:
 		v.mode = modeGroups
@@ -1301,6 +1733,9 @@ func (v *SessionsView) ContentView() string {
 	if banner := v.renderBanner(); banner != "" {
 		parts = append(parts, banner)
 	}
+	if starred := v.renderStarredBox(); starred != "" {
+		parts = append(parts, starred)
+	}
 	parts = append(parts, header, body)
 	if toast := v.renderToast(); toast != "" {
 		parts = append(parts, toast)
@@ -1309,12 +1744,183 @@ func (v *SessionsView) ContentView() string {
 	return strings.Join(parts, "\n")
 }
 
+// starredPanelMode reports whether the panel is allowed to render in the
+// current view (overlay/card modes hide it to keep the focus on the
+// modal). The user-toggle `hideStarred` is checked separately so the
+// status-bar indicator can fire without the panel itself rendering.
+func (v *SessionsView) starredPanelMode() bool {
+	switch v.mode {
+	case modeGroups, modeDetail, modeTrash, modeConfirmGroupDelete:
+		return true
+	}
+	return false
+}
+
+// renderStarredBox produces the gold-bordered "★ Starred" panel above
+// the body. Renders in any listing mode (groups / detail / trash) when
+// the user hasn't hidden it via `:starred`. Each row is a numbered
+// shortcut (1..9 resume, Shift+1..9 unstar) plus project / title / model
+// / tokens / last-activity. Above starredVisible, a "+N more" footer
+// line surfaces the overflow without growing the box past 9 rows.
+func (v *SessionsView) renderStarredBox() string {
+	if len(v.starredSessions) == 0 {
+		return ""
+	}
+	if !v.starredPanelMode() {
+		return ""
+	}
+	if v.hideStarred {
+		return ""
+	}
+	if v.width < 60 {
+		return ""
+	}
+
+	// Frame width is v.width-2 (so border lands at exactly v.width);
+	// inner content area is that minus 2 padding cells.
+	frameWidth := v.width - 2
+	inner := frameWidth - 2
+
+	visible := v.starredSessions
+	overflow := 0
+	if len(visible) > starredVisible {
+		overflow = len(visible) - starredVisible
+		visible = visible[:starredVisible]
+	}
+
+	rows := make([]string, 0, len(visible)+1)
+	for i, s := range visible {
+		rows = append(rows, formatStarredRow(i+1, s, inner))
+	}
+	if overflow > 0 {
+		msg := fmt.Sprintf("+ %d more starred (open project to see)", overflow)
+		rows = append(rows, lipgloss.NewStyle().Faint(true).Render(ansi.Truncate(msg, inner, "")))
+	}
+
+	body := strings.Join(rows, "\n")
+	return starredBoxStyle.Width(frameWidth).Render(body)
+}
+
+// formatStarredRow lays out one starred-session row inside the panel.
+// The contract: NEVER wrap. Timestamp stays glued to the right edge;
+// title takes whatever is left after fixed columns. As `inner` shrinks
+// we drop optional columns in priority order (model → tokens → project)
+// and finally truncate the title down to a minimum.
+//
+// Columns are built as plain text padded with `ansi.StringWidth`-aware
+// helpers so wide glyphs (★, ●) don't desync the alignment. Lipgloss
+// styles are only applied at the very end to spans whose visual width
+// we already know.
+func formatStarredRow(num int, s domain.SessionSummary, inner int) string {
+	const (
+		hotkeyW = 3  // " 1 "
+		starW   = 1  // "★"
+		markerW = 1  // "●" or " "
+		projW   = 16
+		modelW  = 10
+		tokensW = 7
+		gapW    = 2 // standard inter-column gap
+	)
+
+	last := humanAge(time.Since(s.LastActivity))
+	lastW := ansi.StringWidth(last)
+	tokens := humanInt(s.TotalTokens())
+	model := shortModel(s.Model)
+	project := pathutil.FriendlyName(s.DisplayPath())
+
+	// Mandatory: hotkey [sp] star [sp] marker [gap] title [gap] last
+	// = 3+1+1+1+1+2+T+2+lastW
+	mandatoryFixed := hotkeyW + 1 + starW + 1 + markerW + gapW + gapW + lastW
+	titleBudget := inner - mandatoryFixed
+
+	showProject := titleBudget-(projW+gapW) >= 12 // need >=12 cells left for title
+	if showProject {
+		titleBudget -= projW + gapW
+	}
+	showTokens := titleBudget-(tokensW+gapW) >= 12
+	if showTokens {
+		titleBudget -= tokensW + gapW
+	}
+	showModel := titleBudget-(modelW+gapW) >= 16
+	if showModel {
+		titleBudget -= modelW + gapW
+	}
+	if titleBudget < 4 {
+		titleBudget = 4
+	}
+
+	marker := " "
+	if s.Live {
+		marker = liveGlyph
+	}
+
+	title := s.Title
+	if title == "" {
+		title = "(untitled)"
+	}
+
+	// Build raw (unstyled) row left-to-right, padded to known visual widths.
+	var b strings.Builder
+	b.WriteString(starHotkeyStyle.Render(fmt.Sprintf(" %d ", num)))
+	b.WriteString(" ")
+	b.WriteString(starGlyphStyle.Render("★"))
+	b.WriteString(" ")
+	b.WriteString(marker)
+	b.WriteString("  ")
+	if showProject {
+		b.WriteString(padRightVisual(project, projW))
+		b.WriteString("  ")
+	}
+	b.WriteString(padRightVisual(title, titleBudget))
+	if showModel {
+		b.WriteString("  ")
+		b.WriteString(padRightVisual(model, modelW))
+	}
+	if showTokens {
+		b.WriteString("  ")
+		b.WriteString(padLeftVisual(tokens, tokensW))
+	}
+	b.WriteString("  ")
+	b.WriteString(last)
+
+	// Safety net: should already be inner cells wide, but if integer math
+	// drifted (e.g. wide glyph in a project name) ansi.Truncate guarantees
+	// no overflow past the right border.
+	return ansi.Truncate(b.String(), inner, "")
+}
+
+// padRightVisual / padLeftVisual pad s with spaces so its visual width
+// (ANSI-aware via ansi.StringWidth) equals w. If s is already wider, it
+// is truncated to w using ansi.Truncate so wide glyphs and styles don't
+// desync alignment.
+func padRightVisual(s string, w int) string {
+	cur := ansi.StringWidth(s)
+	if cur > w {
+		return ansi.Truncate(s, w, "")
+	}
+	if cur == w {
+		return s
+	}
+	return s + strings.Repeat(" ", w-cur)
+}
+
+func padLeftVisual(s string, w int) string {
+	cur := ansi.StringWidth(s)
+	if cur > w {
+		return ansi.Truncate(s, w, "")
+	}
+	if cur == w {
+		return s
+	}
+	return strings.Repeat(" ", w-cur) + s
+}
+
 // shouldBoxBody reports whether the current mode renders a flat table body
 // (and therefore benefits from an outer bordered box around it). Card-style
 // modes already have their own borders so we leave them alone.
 func (v *SessionsView) shouldBoxBody() bool {
 	switch v.mode {
-	case modeGroups, modeDetail, modeTrash:
+	case modeGroups, modeDetail, modeTrash, modeRoadmap:
 		return true
 	}
 	return false
@@ -1329,8 +1935,11 @@ func (v *SessionsView) shouldBoxBody() bool {
 // clip at App.View then trims overflow on the right.
 func (v *SessionsView) wrapBody(body string) string {
 	natural := lipgloss.Width(body)
+	// lipgloss .Width(N) sets the FRAME width (everything inside the
+	// border, padding included). The border itself adds 2 cells on top.
+	// To land at exactly v.width visual columns we pass v.width-2.
 	if v.width > 0 && v.width >= natural+2 {
-		return bodyBorderStyle.Width(v.width).Render(body)
+		return bodyBorderStyle.Width(v.width - 2).Render(body)
 	}
 	return bodyBorderStyle.Render(body)
 }
@@ -1397,76 +2006,51 @@ func (v *SessionsView) renderBanner() string {
 	// Three boxes share the full terminal width. The split is 30/40/30 —
 	// the logo box gets just enough; metrics and cheatsheet absorb most of
 	// the slack as the terminal grows.
+	// Each box's rendered visual width = .Width(N) + 2 (border). To make
+	// the three boxes sum to exactly v.width we pass N-2 to each .Width().
 	leftW := v.width * 30 / 100
 	centerW := v.width * 40 / 100
 	rightW := v.width - leftW - centerW
-	left := bannerBoxStyle.Width(leftW).Render(strings.Join(metrics, "\n"))
-	center := bannerBoxStyle.Width(centerW).Render(strings.Join(cheats, "\n"))
-	right := bannerBoxStyle.Width(rightW).Render(strings.Join(logo, "\n"))
+	left := bannerBoxStyle.Width(leftW - 2).Render(strings.Join(metrics, "\n"))
+	center := bannerBoxStyle.Width(centerW - 2).Render(strings.Join(cheats, "\n"))
+	right := bannerBoxStyle.Width(rightW - 2).Render(strings.Join(logo, "\n"))
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, center, right)
 }
 
 // renderMetricLines returns the two lines for the Claude box's rate-limit
-// percentages (5h, 7d). If a recent statusline cache is available we use
-// its real percentages; otherwise we compute an approximation from JSONL
-// totals against the configured caps and tag the lines with "~est".
+// percentages (5h, 7d). Only source is the statusline JSON cache that
+// Claude writes per session — we never recompute from JSONL aggregates
+// because that double-counts cache reads vs. fresh input and produced
+// nonsense values like 1329%.
 //
-// "Recent" is mtime < 30 minutes. Older caches probably reflect a session
-// that has long since ended and would mislead more than help.
+// Staleness handling:
+//   - Cache present and < 5min old → colored normally (green/yellow/red)
+//   - Cache present and ≥ 5min old → both lines rendered in gray to
+//     signal the values are stale (kept visible until Claude refreshes
+//     the cache via its statusline hook, instead of disappearing).
+//   - No cache at all → "(—)" placeholders so the banner layout
+//     stays stable; user has to run `claudio statusline install`.
 //
-// Context% is intentionally NOT shown here — it's per-session, so showing
-// "the last session's context%" in a global banner is misleading. The
+// Context% is intentionally NOT shown here — it's per-session, so the
 // per-session column in the detail table carries it instead.
 func (v *SessionsView) renderMetricLines() (line5h, line7d string) {
-	if d, mtime, err := statusline.ReadLatest(); err == nil && d != nil && time.Since(mtime) < 30*time.Minute {
-		line5h = metricLabelStyle.Render("Used 5h: ") + " " + colorPct(d.RateLimits.FiveHour.UsedPercentage)
-		if r := formatResetsIn(d.RateLimits.FiveHour.ResetsAt); r != "" {
-			line5h += " " + metricLabelStyle.Render("in "+r)
-		}
-		line7d = metricLabelStyle.Render("Used 7d: ") + " " + colorPct(d.RateLimits.SevenDay.UsedPercentage)
-		if r := formatResetsIn(d.RateLimits.SevenDay.ResetsAt); r != "" {
-			line7d += " " + metricLabelStyle.Render("in "+r)
-		}
+	d, mtime, err := statusline.ReadLatest()
+	if err != nil || d == nil {
+		muted := pctStaleStyle.Render("(—)")
+		line5h = metricLabelStyle.Render("Used 5h: ") + " " + muted
+		line7d = metricLabelStyle.Render("Used 7d: ") + " " + muted
 		return
 	}
-
-	// Fallback: approximate from JSONL aggregates against the configured caps.
-	fiveH, week := v.computeTokenMetrics()
-	limit5h := v.cfg.Claude.Limit5h
-	if limit5h <= 0 {
-		limit5h = 220_000_000
+	stale := time.Since(mtime) > 5*time.Minute
+	line5h = metricLabelStyle.Render("Used 5h: ") + " " + colorPctStale(d.RateLimits.FiveHour.UsedPercentage, stale)
+	if r := formatResetsIn(d.RateLimits.FiveHour.ResetsAt); r != "" {
+		line5h += " " + metricLabelStyle.Render("in "+r)
 	}
-	limit7d := v.cfg.Claude.Limit7d
-	if limit7d <= 0 {
-		limit7d = 1_000_000_000
+	line7d = metricLabelStyle.Render("Used 7d: ") + " " + colorPctStale(d.RateLimits.SevenDay.UsedPercentage, stale)
+	if r := formatResetsIn(d.RateLimits.SevenDay.ResetsAt); r != "" {
+		line7d += " " + metricLabelStyle.Render("in "+r)
 	}
-	pct5h := float64(fiveH) / float64(limit5h) * 100
-	pct7d := float64(week) / float64(limit7d) * 100
-	suffix := metricLabelStyle.Render(" ~est")
-	line5h = metricLabelStyle.Render("Used 5h: ") + " " + colorPct(pct5h) + suffix
-	line7d = metricLabelStyle.Render("Used 7d: ") + " " + colorPct(pct7d) + suffix
 	return
-}
-
-// computeTokenMetrics aggregates token totals across sessions active in the
-// last 5h (Claude's rolling rate-limit window) and 7d (weekly cap). It's
-// an approximation — exact per-turn timestamps would need parser changes —
-// but tracks usage well enough for a banner gauge.
-func (v *SessionsView) computeTokenMetrics() (fiveH, week int) {
-	now := time.Now()
-	fiveHCutoff := now.Add(-5 * time.Hour)
-	weekCutoff := now.Add(-7 * 24 * time.Hour)
-	for _, g := range v.groups {
-		for _, s := range g.Sessions {
-			if s.LastActivity.After(weekCutoff) {
-				week += s.TotalTokens()
-				if s.LastActivity.After(fiveHCutoff) {
-					fiveH += s.TotalTokens()
-				}
-			}
-		}
-	}
-	return fiveH, week
 }
 
 // formatResetsIn renders the time-until-reset for a rate-limit window as a
@@ -1496,12 +2080,18 @@ func formatResetsIn(resetsAt int64) string {
 	}
 }
 
-// colorPct returns a styled percentage string, color-coded by severity:
+// colorPctStale returns a styled percentage string. When `stale` is set
+// (statusline cache mtime > 5 min) it renders in muted gray regardless
+// of severity, so the user can tell at a glance that the value is not
+// fresh. Otherwise it color-codes by severity:
 //   - green  for < 50%
 //   - yellow for 50–80%
-//   - red    for >= 80% (and bold past 100%)
-func colorPct(pct float64) string {
+//   - red    for >= 80%
+func colorPctStale(pct float64, stale bool) string {
 	text := fmt.Sprintf("(%.0f%%)", pct)
+	if stale {
+		return pctStaleStyle.Render(text)
+	}
 	switch {
 	case pct < 50:
 		return pctOKStyle.Render(text)
@@ -1540,6 +2130,13 @@ func (v *SessionsView) renderStatusBar() string {
 			len(v.groups), countSessions(v.groups), countLive(v.groups))
 	}
 	base := lipgloss.NewStyle().Faint(true).Render(text)
+	// When the user has hidden the starred panel but starred sessions
+	// still exist, surface the count as a small chip — the only reminder
+	// that ★-resume hotkeys won't fire until they `:starred` again.
+	if v.hideStarred && len(v.starredSessions) > 0 {
+		chip := starHotkeyStyle.Render(fmt.Sprintf("★: %d", len(v.starredSessions)))
+		base = chip + "  " + base
+	}
 	if v.refreshing {
 		spin := lipgloss.NewStyle().Foreground(lipgloss.Color("220")).
 			Render(spinnerFrames[v.spinnerFrame])
@@ -1555,15 +2152,55 @@ func (v *SessionsView) HelpLine() string {
 		return prompt + v.moveCreateBuf + cursor
 	}
 	if v.mode == modeNew {
+		// Step 0: ambiguous `:new` — pick session-in-this-project vs
+		// new-project. Only shown when cursor was on a project.
+		if v.newAskingType {
+			projName := "(unknown)"
+			if v.newTargetProject != nil {
+				projName = pathutil.FriendlyName(v.newTargetProject.Path)
+			}
+			head := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).
+				Render(fmt.Sprintf(`Create new:  [s] session in "%s"  •  [p] project  •  [esc] cancel`, projName))
+			return head
+		}
+		// Session-flow step 1: typing the optional initial task. The
+		// "(optional)" hint is the explicit signal that ↵ on empty is
+		// a valid launch.
+		if v.newAskingTask {
+			projName := "(unknown)"
+			if v.newTargetProject != nil {
+				projName = pathutil.FriendlyName(v.newTargetProject.Path)
+			}
+			cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
+			label := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).
+				Render(fmt.Sprintf(`[1/1] Task for "%s" (optional, ↵ blank to skip): `, projName))
+			help := renderHelp("  •  [↵] launch • [⌫ empty] back • [esc] cancel")
+			return label + v.newTaskBuf + cursor + help
+		}
+		// Step 4 (conditional): the target dir already exists with no
+		// sessions. Asking the user whether to adopt it.
 		if v.newConfirmingOverwrite {
 			target := filepath.Join(v.newBase, strings.TrimSpace(v.newNameBuf))
 			warn := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214")).
 				Render(fmt.Sprintf("%s exists (no Claude sessions yet) — adopt it as a new project? ", pathutil.Display(target)))
 			return warn + renderHelp("[y] yes • [n / esc] cancel")
 		}
+		// Step 3: typing the project description. Sent as the
+		// argument of /init so claude's analyzer has user context.
+		if v.newAskingDescription {
+			cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
+			label := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).
+				Render(fmt.Sprintf("[3/3] Describe the project (sent with /init for %q): ",
+					strings.TrimSpace(v.newNameBuf)))
+			help := renderHelp("  •  [↵] launch • [⌫ empty] back • [esc] cancel")
+			return label + v.newDescBuf + cursor + help
+		}
+		// Step 2: name is set, asking y/n on the suggested base. Shows
+		// the resolved target path so the user sees exactly what gets
+		// created.
 		if v.newAskingLocation {
 			target := filepath.Join(v.newBase, strings.TrimSpace(v.newNameBuf))
-			head := fmt.Sprintf("create %s", pathutil.Display(target))
+			head := fmt.Sprintf("[2/3] Location: create %s", pathutil.Display(target))
 			if len(v.newInheritGroups) > 0 {
 				head += fmt.Sprintf(" (group: %s)", strings.Join(v.newInheritGroups, ", "))
 			}
@@ -1571,8 +2208,11 @@ func (v *SessionsView) HelpLine() string {
 			prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render(head)
 			return prompt + renderHelp("[y / ↵] yes • [n] pick another location • [esc] cancel")
 		}
+		// Step 1 (default): typing the project name. Label is explicit
+		// about what's being asked for so the prompt doesn't read as a
+		// free-form command line.
 		cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
-		head := fmt.Sprintf("new project (base: %s", pathutil.Display(v.newBase))
+		head := fmt.Sprintf("[1/3] Project name (under %s", pathutil.Display(v.newBase))
 		if len(v.newInheritGroups) > 0 {
 			head += fmt.Sprintf(", group: %s", strings.Join(v.newInheritGroups, ", "))
 		}
@@ -1583,19 +2223,21 @@ func (v *SessionsView) HelpLine() string {
 	}
 	switch v.mode {
 	case modeGroups:
-		return renderHelp("[↵/l] open • [d] describe • [r] refresh • [:] cmd • [↑↓/jk] nav")
+		return renderHelp("[↵/l] open • [d] describe • [1-9] resume ★ • [⇧1-9] unstar • [r] refresh • [:] cmd • [↑↓/jk] nav")
 	case modeDetail:
-		return renderHelp("[↵/l] resume • [d] describe • [esc/h] back • [r] refresh • [:] cmd  •  ● live (resume blocked)")
+		return renderHelp("[↵/l] resume • [d] describe • [s] star • [1-9 / ⇧1-9] ★ • [esc/h] back • [:] cmd")
 	case modeDescribeGroup:
 		return renderHelp("[esc/h] back • [:] cmd")
 	case modeDescribeSession:
-		return renderHelp("[↵/l] resume • [esc/h] back • [:] cmd  •  ● live (resume blocked)")
-	case modeConfirmDelete, modeConfirmRestore, modeConfirmMove, modeConfirmGroupDelete:
+		return renderHelp("[↵/l] resume • [s] star • [esc/h] back • [:] cmd  •  ● live (resume blocked)")
+	case modeConfirmDelete, modeConfirmRestore, modeConfirmMove, modeConfirmGroupDelete, modeConfirmConsolidate:
 		return renderHelp("[y] confirm • [n / esc / h] cancel")
 	case modeHelp:
 		return renderHelp("[? / esc / h] close")
 	case modeTrash:
 		return renderHelp("[↵/l] restore • [esc/h] back • [r] refresh • [:] cmd • [↑↓/jk] nav")
+	case modeRoadmap:
+		return renderHelp("[+] upvote • [-] downvote • [f] flag • [r] reload • [esc/h] back • [↑↓/jk] nav")
 	case modeMove:
 		return renderHelp("[↵/l] enter • [h] up • [c] create folder • [esc] cancel • [↑↓/jk] nav")
 	}
@@ -1628,6 +2270,16 @@ func (v *SessionsView) headerAndBody() (string, string) {
 		return renderHeader("claudio  ▸  :delete (confirm)"), v.renderConfirmDeleteCard()
 	case modeTrash:
 		return renderHeader("claudio  ▸  :trash"), v.table.View()
+	case modeRoadmap:
+		title := "claudio  ▸  :roadmap"
+		if v.roadmapPath != "" {
+			title += "  ▸  " + pathutil.Display(v.roadmapPath)
+		}
+		if len(v.roadmapItems) == 0 {
+			body := "no items parsed from BACKLOG.md\n\nset $CLAUDIO_BACKLOG to override the lookup path, or place\nthe file next to the claudio binary."
+			return renderHeader(title), body
+		}
+		return renderHeader(title), v.table.View()
 	case modeConfirmRestore:
 		return renderHeader("claudio  ▸  :trash  ▸  restore (confirm)"), v.renderConfirmRestoreCard()
 	case modeMove:
@@ -1654,6 +2306,8 @@ func (v *SessionsView) headerAndBody() (string, string) {
 		return renderHeader("claudio  ▸  :move  ▸  confirm"), v.renderConfirmMoveCard()
 	case modeConfirmGroupDelete:
 		return renderHeader("claudio  ▸  :group delete  ▸  confirm"), v.renderConfirmGroupDeleteCard()
+	case modeConfirmConsolidate:
+		return renderHeader("claudio  ▸  :consolidate  ▸  confirm"), v.renderConfirmConsolidateCard()
 	case modeHelp:
 		return renderHeader("claudio  ▸  :help"), v.renderHelpCard()
 	case modeNew:
@@ -1763,14 +2417,18 @@ func (v *SessionsView) renderHelpCard() string {
 		cardValue.Render("COMMANDS"),
 		labelLine("  :sessions", "list project groups (default view)"),
 		labelLine("  :trash", "open trash bin"),
+		labelLine("  :roadmap", "browse BACKLOG.md (flag with f, vote with +/-)"),
 		labelLine("  :rename <name>", "rename project (or :rename \"\" to clear)"),
-		labelLine("  :move", "move session under cursor to a new cwd"),
-		labelLine("  :new", "create a new project + claude session under cursor's group"),
+		labelLine("  :move", "move session under cursor to a new cwd (browser)"),
+		labelLine("  :move-to <cwd>", "inline form of :move — skips the browser"),
+		labelLine("  :consolidate <cwd>", "merge cursor project into <cwd> (parent dir typical)"),
+		labelLine("  :new", "from :sessions → ask [s]ession/[p]roject; inside a project → new session"),
 		labelLine("  :delete", "delete session under cursor (with confirm)"),
 		labelLine("  :group create N", "create user-group"),
 		labelLine("  :group add N", "add cursor project to group (Tab completes)"),
 		labelLine("  :group rm N", "remove cursor project from group"),
 		labelLine("  :group delete N", "delete user-group (with confirm)"),
+		labelLine("  :starred", "hide / show the ★ Starred panel"),
 		labelLine("  :q / :quit", "exit claudio"),
 		"",
 		cardValue.Render("KEYS"),
@@ -1778,6 +2436,9 @@ func (v *SessionsView) renderHelpCard() string {
 		labelLine("  esc / h", "back / cancel"),
 		labelLine("  ↑↓ / jk", "navigate"),
 		labelLine("  d", "describe selected"),
+		labelLine("  s", "star / unstar session (detail view)"),
+		labelLine("  1..9", "resume Nth starred session (any listing view)"),
+		labelLine("  Shift+1..9", "unstar Nth starred session (US layout)"),
 		labelLine("  c", "create folder (in :move browser)"),
 		labelLine("  r", "refresh"),
 		labelLine("  :", "command mode"),
@@ -1858,6 +2519,29 @@ func (v *SessionsView) renderConfirmMoveCard() string {
 	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
 }
 
+func (v *SessionsView) renderConfirmConsolidateCard() string {
+	p := v.pendingConsolidate
+	if p == nil {
+		return "(no consolidation pending)"
+	}
+	newEncoded := mover.EncodeCwd(p.target)
+	srcEncoded := mover.EncodeCwd(p.source.Path)
+	rows := []string{
+		cardWarn.Render("Confirm consolidate"),
+		labelLine("Source project:", pathutil.Display(p.source.Path)),
+		labelLine("Target project:", pathutil.Display(p.target)),
+		labelLine("Sessions to move:", fmt.Sprintf("%d", p.count)),
+		"",
+		cardValue.Render("Will:"),
+		cardValue.Render(fmt.Sprintf("  • Move %d JSONL files to ~/.claude/projects/%s/", p.count, newEncoded)),
+		cardValue.Render("  • Rewrite the cwd field of every transcript entry to the target"),
+		cardValue.Render(fmt.Sprintf("  • Remove the source dir ~/.claude/projects/%s/ if it ends up empty", srcEncoded)),
+		"",
+		cardValue.Render("This is irreversible without :trash restore per session."),
+	}
+	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
+}
+
 func (v *SessionsView) renderConfirmRestoreCard() string {
 	e := v.pendingRestore
 	if e == nil {
@@ -1929,7 +2613,7 @@ func (v *SessionsView) rebuildTable() {
 	var cols []table.Column
 	var rows []table.Row
 	switch v.mode {
-	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeNew:
+	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeConfirmConsolidate, modeNew:
 		cols = groupColumns(v.width)
 		rows = v.groupRows()
 	case modeDetail, modeDescribeSession, modeConfirmDelete:
@@ -1940,6 +2624,9 @@ func (v *SessionsView) rebuildTable() {
 	case modeTrash, modeConfirmRestore:
 		cols = trashColumns(v.width)
 		rows = v.trashRows()
+	case modeRoadmap:
+		cols = roadmapColumns(v.width)
+		rows = v.roadmapRows()
 	case modeMove, modeConfirmMove:
 		cols = moveColumns(v.width)
 		rows = v.moveRows()
@@ -1981,7 +2668,7 @@ func (v *SessionsView) rebuildTable() {
 
 func columnLayoutKey(m viewMode) int {
 	switch m {
-	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeNew:
+	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeConfirmConsolidate, modeNew:
 		return 1
 	case modeDetail, modeDescribeSession, modeConfirmDelete:
 		return 2
@@ -1989,6 +2676,8 @@ func columnLayoutKey(m viewMode) int {
 		return 3
 	case modeMove, modeConfirmMove:
 		return 4
+	case modeRoadmap:
+		return 5
 	}
 	return 0
 }
@@ -2021,6 +2710,10 @@ func (v *SessionsView) captureCursor() {
 		if idx < len(v.trashEntries) {
 			v.cursorTrashID = v.trashEntries[idx].SessionID
 		}
+	case modeRoadmap:
+		if idx >= 0 && idx < len(v.roadmapItems) {
+			v.cursorRoadmapID = v.roadmapItems[idx].ID
+		}
 	case modeMove:
 		if idx >= 0 && idx < len(v.moveRowItems) {
 			if it := v.moveRowItems[idx]; it.kind == moveRowDir {
@@ -2034,7 +2727,7 @@ func (v *SessionsView) captureCursor() {
 
 func (v *SessionsView) restoreCursor() {
 	switch v.mode {
-	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete:
+	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeConfirmConsolidate:
 		if v.cursorUserGroup != "" {
 			for i, dr := range v.displayRows {
 				if dr.kind == rowUserGroup && dr.userGroup.Name == v.cursorUserGroup {
@@ -2072,6 +2765,16 @@ func (v *SessionsView) restoreCursor() {
 				return
 			}
 		}
+	case modeRoadmap:
+		if v.cursorRoadmapID == "" {
+			return
+		}
+		for i, it := range v.roadmapItems {
+			if it.ID == v.cursorRoadmapID {
+				v.table.SetCursor(i)
+				return
+			}
+		}
 	case modeMove, modeConfirmMove:
 		if v.cursorMoveName == "" {
 			v.table.SetCursor(0)
@@ -2086,6 +2789,153 @@ func (v *SessionsView) restoreCursor() {
 		v.table.SetCursor(0)
 	}
 }
+
+// shiftDigitIndex maps a US-keyboard shifted digit symbol to a 0-based
+// starred-panel index. Returns -1 for non-matches (defensive — the
+// caller already gates on the literal characters). On non-US layouts the
+// Shift+N keystrokes may produce different symbols and won't reach the
+// caller; users on those layouts need the `:` command instead until we
+// add a layout-agnostic mapping (see BACKLOG.md).
+func shiftDigitIndex(s string) int {
+	const us = "!@#$%^&*("
+	return strings.IndexByte(us, s[0])
+}
+
+// toggleStarOnCursor flips the star bit on the session under the cursor
+// (in detail view) or the described session (in describe-session view).
+func (v *SessionsView) toggleStarOnCursor() tea.Cmd {
+	s := v.CursorSession()
+	if s == nil {
+		v.Warn("[s] needs a session row")
+		return nil
+	}
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return nil
+	}
+	wasStarred := v.meta.IsStarred(s.ID)
+	if err := v.meta.ToggleStar(s.ID); err != nil {
+		v.Error("toggle star failed: " + err.Error())
+		return nil
+	}
+	if wasStarred {
+		v.Info("unstarred " + truncate(s.Title, 40))
+	} else {
+		v.Info("starred " + truncate(s.Title, 40))
+	}
+	v.refreshStarred()
+	v.rebuildTable()
+	return nil
+}
+
+// ToggleStarredVisible hides or shows the ★ Starred panel and persists
+// the choice. Invoked from the `:starred` command. If no starred
+// sessions exist the toggle still flips (so the panel reappears once
+// the user adds one) but a hint toast tells them nothing will change
+// visually until they star something.
+func (v *SessionsView) ToggleStarredVisible() {
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return
+	}
+	hidden, err := v.meta.ToggleStarredVisible()
+	if err != nil {
+		v.Error("save failed: " + err.Error())
+		return
+	}
+	v.hideStarred = hidden
+	if hidden {
+		if len(v.starredSessions) > 0 {
+			v.Info(fmt.Sprintf("starred panel hidden (★: %d in status bar)", len(v.starredSessions)))
+		} else {
+			v.Info("starred panel hidden")
+		}
+	} else {
+		if len(v.starredSessions) > 0 {
+			v.Info("starred panel visible")
+		} else {
+			v.Info("starred panel visible (no starred sessions yet — press [s] on a session)")
+		}
+	}
+	v.rebuildTable()
+}
+
+// unstarStarredAt is the Shift+1..9 handler: removes the star from the
+// Nth currently-visible starred session. Operates on the same ordered
+// slice as resumeStarred so the numbering stays consistent. After
+// unstarring, the panel re-derives and the rows shift up.
+func (v *SessionsView) unstarStarredAt(idx int) tea.Cmd {
+	if idx < 0 || idx >= len(v.starredSessions) {
+		return nil
+	}
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return nil
+	}
+	s := v.starredSessions[idx]
+	if err := v.meta.ToggleStar(s.ID); err != nil {
+		v.Error("unstar failed: " + err.Error())
+		return nil
+	}
+	v.Info("unstarred " + truncate(s.Title, 40))
+	v.refreshStarred()
+	v.rebuildTable()
+	return nil
+}
+
+// resumeStarred is the 1..9 hotkey handler in modeGroups: resumes the Nth
+// starred session (sorted by recency). Refuses to resume live sessions,
+// like the normal Enter path.
+func (v *SessionsView) resumeStarred(idx int) tea.Cmd {
+	if idx < 0 || idx >= len(v.starredSessions) {
+		return nil
+	}
+	s := v.starredSessions[idx]
+	if s.Live {
+		v.Warn(fmt.Sprintf("session is live (pid %d) — refusing to resume", s.LivePID))
+		return nil
+	}
+	cwd := s.Cwd
+	if cwd == "" {
+		cwd = s.ProjectDecoded
+	}
+	v.refreshing = true
+	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID), spinnerTickCmd())
+}
+
+// refreshStarred re-derives v.starredSessions from the current groups
+// (cross-product against meta.StarredIDs). Called after each load and
+// after toggleStar so the starred box reflects the latest state without
+// a separate refresh cycle. Sorted by LastActivity desc; only the top
+// starredVisible appear with hotkeys.
+func (v *SessionsView) refreshStarred() {
+	v.starredSessions = nil
+	if v.meta == nil {
+		return
+	}
+	ids := v.meta.StarredIDs()
+	if len(ids) == 0 {
+		return
+	}
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	for _, g := range v.groups {
+		for _, s := range g.Sessions {
+			if set[s.ID] {
+				v.starredSessions = append(v.starredSessions, s)
+			}
+		}
+	}
+	sort.Slice(v.starredSessions, func(i, j int) bool {
+		return v.starredSessions[i].LastActivity.After(v.starredSessions[j].LastActivity)
+	})
+}
+
+// starredVisible caps how many starred rows render in the box (and how
+// many get 1..N hotkeys). Beyond this, a "+N more" footer appears.
+const starredVisible = 9
 
 // scaleCols distributes the difference between the table interior width
 // target and the sum of baseline column widths across a set of flexible
@@ -2325,6 +3175,17 @@ func (v *SessionsView) tableViewportHeight() int {
 	if v.shouldBoxBody() {
 		chrome += 2 // body box top + bottom border
 	}
+	// Starred panel renders above the body in any listing mode (groups,
+	// detail, trash) as long as the user hasn't hidden it. Each visible
+	// row plus 2 border lines plus possible overflow footer count
+	// against the available viewport height.
+	if v.starredPanelMode() && !v.hideStarred && len(v.starredSessions) > 0 && v.width >= 60 {
+		rows := len(v.starredSessions)
+		if rows > starredVisible {
+			rows = starredVisible + 1 // visible rows + overflow footer
+		}
+		chrome += rows + 2
+	}
 	return maxInt(5, v.height-chrome)
 }
 
@@ -2485,6 +3346,129 @@ func (v *SessionsView) trashRows() []table.Row {
 	return rows
 }
 
+// roadmapColumns lays out the :roadmap table. Flag + votes are
+// narrow-fixed (4 + 5 chars), section is medium-fixed (22), and
+// title/body absorb the rest via scaleCols.
+func roadmapColumns(termWidth int) []table.Column {
+	base := []table.Column{
+		{Title: " ", Width: 2},     // flag glyph (⚑) or blank
+		{Title: "▲", Width: 4},     // upvote count
+		{Title: "SECTION", Width: 22},
+		{Title: "TITLE", Width: 38},
+		{Title: "DETAILS", Width: 60},
+	}
+	return scaleCols(base, tableInterior(termWidth, len(base)), []int{3, 4}, []int{40, 60})
+}
+
+// roadmapRows materializes one row per parsed BACKLOG.md item. Flag
+// state and vote count are looked up against the persisted metadata.
+func (v *SessionsView) roadmapRows() []table.Row {
+	rows := make([]table.Row, 0, len(v.roadmapItems))
+	for _, it := range v.roadmapItems {
+		var entry metadata.RoadmapEntry
+		if v.meta != nil {
+			entry = v.meta.Roadmap(it.ID)
+		}
+		flag := " "
+		if entry.Flagged {
+			flag = "⚑"
+		}
+		votes := ""
+		if entry.Upvotes > 0 {
+			votes = fmt.Sprintf("%d", entry.Upvotes)
+		}
+		rows = append(rows, table.Row{
+			flag,
+			votes,
+			truncate(it.Section, 21),
+			truncate(it.Title, 37),
+			truncate(it.Body, 59),
+		})
+	}
+	return rows
+}
+
+// sortRoadmap orders items by user priority: flagged first (sticks to
+// the top so users see what they've earmarked), then by upvotes desc
+// (most-voted next), then by section + title for stable display.
+func (v *SessionsView) sortRoadmap(items []roadmap.Item) []roadmap.Item {
+	out := make([]roadmap.Item, len(items))
+	copy(out, items)
+	if v.meta == nil {
+		return out
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		ei := v.meta.Roadmap(out[i].ID)
+		ej := v.meta.Roadmap(out[j].ID)
+		if ei.Flagged != ej.Flagged {
+			return ei.Flagged
+		}
+		if ei.Upvotes != ej.Upvotes {
+			return ei.Upvotes > ej.Upvotes
+		}
+		if out[i].Section != out[j].Section {
+			return out[i].Section < out[j].Section
+		}
+		return out[i].Title < out[j].Title
+	})
+	return out
+}
+
+// adjustRoadmapVote bumps the upvote count by delta on the cursor
+// item and persists. After mutation we re-sort + rebuild so a
+// flagged/most-voted item floats to the top in real time.
+func (v *SessionsView) adjustRoadmapVote(delta int) tea.Cmd {
+	it := v.CursorRoadmap()
+	if it == nil {
+		return nil
+	}
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return nil
+	}
+	if err := v.meta.AdjustRoadmapUpvotes(it.ID, delta); err != nil {
+		v.Error("vote failed: " + err.Error())
+		return nil
+	}
+	v.roadmapItems = v.sortRoadmap(v.roadmapItems)
+	v.rebuildTable()
+	return nil
+}
+
+// toggleRoadmapFlag flips the flag bit on the cursor item. Flagged
+// items stick to the top of the list (see sortRoadmap).
+func (v *SessionsView) toggleRoadmapFlag() tea.Cmd {
+	it := v.CursorRoadmap()
+	if it == nil {
+		return nil
+	}
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return nil
+	}
+	if err := v.meta.ToggleRoadmapFlag(it.ID); err != nil {
+		v.Error("flag failed: " + err.Error())
+		return nil
+	}
+	v.roadmapItems = v.sortRoadmap(v.roadmapItems)
+	v.rebuildTable()
+	return nil
+}
+
+// CursorRoadmap returns the roadmap item currently under the cursor
+// or nil when the view isn't in modeRoadmap. Used by key handlers
+// (+/-/f) to identify the target item.
+func (v *SessionsView) CursorRoadmap() *roadmap.Item {
+	if v.mode != modeRoadmap {
+		return nil
+	}
+	idx := v.table.Cursor()
+	if idx < 0 || idx >= len(v.roadmapItems) {
+		return nil
+	}
+	return &v.roadmapItems[idx]
+}
+
 func shortModel(m string) string {
 	m = strings.TrimPrefix(m, "claude-")
 	parts := strings.Split(m, "-")
@@ -2546,6 +3530,14 @@ func loadTrashCmd() tea.Cmd {
 	return func() tea.Msg {
 		entries, err := trash.List()
 		return trashLoadedMsg{entries: entries, err: err}
+	}
+}
+
+func loadRoadmapCmd() tea.Cmd {
+	return func() tea.Msg {
+		path := roadmap.DefaultPath()
+		items, err := roadmap.Load(path)
+		return roadmapLoadedMsg{items: items, path: path, err: err}
 	}
 }
 

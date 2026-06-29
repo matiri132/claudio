@@ -156,6 +156,27 @@ Smaller UX/quality-of-life improvements.
 - **Per-line virtual column expansion** — when the terminal is wider
   than necessary, instead of giving 100% of the slack to the few flex
   columns, distribute it across more columns to keep things balanced.
+- **★ glyph in detail rows for starred sessions** — currently the star
+  status is only visible via the top "Starred" panel and by toggling
+  with `s`. Adding a leading ★ in the session detail rows would make
+  starred sessions identifiable while browsing inside a project group
+  (today, you have to drill back out to see the panel). Blocked on the
+  same ANSI-aware truncate issue as the live-dot color: bubbles/table v1
+  uses `runewidth.Truncate` so we can't safely embed a styled glyph in
+  a cell without breaking column widths.
+- **Starred panel: more than 9 with paging** — `1`-`9` covers the
+  common case but power users may pin >9. Could add `0` to scroll the
+  panel one page, or surface paging arrows in the panel header.
+- **Starred sort modes** — today the panel sorts by `LastActivity`
+  desc. Could add a `:starred sort` verb to switch between recency /
+  alphabetical / pinned-order (manual reorder via `J`/`K` in detail
+  view).
+- **Layout-agnostic ⇧1-9 (unstar)** — current mapping reads the literal
+  shifted-digit symbols `!@#$%^&*(` (US layout). On Spanish/Latin
+  layouts Shift+digit produces different symbols (`"·/()` for some
+  positions), so the hotkey misfires for those users. Fix: detect
+  modifiers via `tea.KeyMsg.Mod` (bubbletea v2 feature) or move to
+  layout-independent `Alt+1-9` aliases.
 
 ## Cross-platform
 
@@ -185,6 +206,95 @@ claudio is Linux-only today. To support more OSes:
   `projects.toml` could corrupt it. The atomic-temp-file write helps but
   isn't fully concurrent-safe. Acceptable for v1 (it's a per-user TUI),
   flag for the future.
+
+## Multi-backend refactor — remaining phases
+
+R1 + R2 landed (interface + Claude wrapper, non-invasive). Pending,
+in recommended execution order:
+
+- **Prerequisite — Golden tests for `ListSessions()` and
+  `ParseSummary()`.** Snapshot the current output against anonymized
+  JSONL fixtures under `testdata/claude/`. Without this, R3 lands
+  blind on a 3,087-LOC file with no regression net. Estimated 1 day.
+  Blocks R3.
+- **R3 — TUI consumes Registry.** Replace direct `claudefs.*` /
+  `statusline.*` / `mover.*` calls in `internal/tui/sessions.go` with
+  `*backend.Registry` lookups. Banner still says "Claude" literally
+  (cleaned up in R8). Highest-risk phase because sessions.go is
+  3,087 LOC. Gated on the golden tests above.
+- **R4 — Move `internal/claudefs/` under `internal/backend/claude/transcript/`.**
+  Mechanical move + import rewrite. No behavior change.
+- **R5 — Move `internal/statusline/` under `internal/backend/claude/statusline/`.**
+  Convert package-level functions to methods on the Claude backend's
+  Telemetry. Keep `claudio statusline ...` subcommand as alias.
+- **R6 — Move `procs.FindLiveProcesses` and Claude-specific bash-script
+  generation in `terminal/spawn.go` under `backend/claude/`.** The
+  generic `terminal.Launch(argv, cwd)` primitive stays.
+- **R7 — Move `mover.EncodeCwd` + `mover.Move` + `mover.ConsolidateGroup` under `backend/claude/`;
+  extract the generic JSONL-line-rewrite helper into
+  `internal/jsonlrewrite/`. Migrate `projects.toml` schema to v2 with
+  backend-prefixed session keys (`claude:<uuid>`).**
+- **R8 — Capability-aware UI.** Banner becomes one section per backend.
+  Hardcoded "Claude" strings in TUI replaced by `backend.DisplayName()`
+  (audit: ~30 literal "Claude" occurrences in `internal/tui/sessions.go`
+  alone, mostly in help cards, banner labels, and toast/warn messages).
+  TUI hides features whose backend doesn't implement the optional
+  capability (Mover / TelemetryProvider).
+- **R9 — `docs/BACKENDS.md`** with the interface contract, a skeleton
+  backend, and the capability matrix for known backends.
+
+## `:new` wizard — future steps
+
+The 3-step wizard ships today (name → location → description). The
+user flagged future enhancements:
+
+- **Project templates.** After step 1 (name), insert an optional step
+  to pick a template (e.g. `go-cli`, `node-api`, `python-script`).
+  Selecting a template would seed initial files (Dockerfile, CI,
+  README skeleton, .gitignore) on top of the CLAUDE.md seed and
+  potentially pre-fill the description with template-specific
+  guidance for `/init`. New `[new] default_template = "..."` setting.
+  Plug-in point: `internal/templates/` package with one file per
+  template + a registry. The `[new]` config section is already
+  reserved for this.
+- **Quick-pick location.** Step 2 currently shows a single suggested
+  base + a y/n + a browser fallback. A k9s-style picker of "common
+  parents" (unique `filepath.Dir` of all existing projects, sorted by
+  use frequency) would let users hop to their favorite parent dirs
+  in one keystroke instead of typing or browsing. Backed by
+  metadata-tracked usage counts so it learns over time.
+
+## Cleanup candidates
+
+Small follow-ups left intentionally for later so the current task
+stayed scoped.
+
+- **Drop `Claude.Limit5h` / `Claude.Limit7d` from `internal/config`**.
+  These configured the per-window caps for the JSONL-aggregate
+  fallback that produced the bogus 1329% values. Now that the
+  fallback is gone (banner reads exclusively from the statusline
+  cache), the fields and their `defaultLimit5h` / `defaultLimit7d`
+  defaults are dead code. BurntSushi/toml tolerates extra keys so
+  removing won't break existing `~/.config/claudio/config.toml`
+  files, but waited a release so users have time to clean them up.
+
+## Evaluated and not pursued
+
+Ideas that surfaced, were analyzed, and rejected (or paused) on
+purpose. Kept here so we don't re-investigate them from scratch.
+
+- **`POST /v1/messages` ratelimit headers as a banner metric**
+  (proposed 2026-05-29). The Anthropic API returns
+  `anthropic-ratelimit-{requests,tokens,input-tokens,output-tokens}-*`
+  headers on every response — could be pinged at startup with a
+  1-token call to surface remaining capacity. Rejected because:
+  (a) those are per-API-key 1-minute window limits, NOT the 5h/7d
+  plan quotas claudio already shows from the statusline JSON; (b) it
+  requires an `ANTHROPIC_API_KEY` which most claudio users (Pro/Max
+  subscribers) don't have separate from their OAuth; (c) adds a
+  network dependency at startup. If we ever want API-direct visibility
+  for power users on metered billing, the implementation sketch is in
+  the chat log of this date.
 
 ## Honest unknowns
 

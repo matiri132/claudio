@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/metadata"
+	"github.com/matiri132/claudio/internal/pathutil"
 )
 
 type App struct {
@@ -84,9 +86,15 @@ func (a *App) updateCommand(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 }
 
-// tryComplete advances the command buffer by replacing a partial group name
-// argument with the longest unambiguous prefix among existing user-groups.
-// Triggers on commands of the form `:group <verb> <partial...>`.
+// tryComplete advances the command buffer in response to Tab. Two kinds
+// of completion are wired today:
+//
+//  1. `:group <verb> <partial...>` — longest-common-prefix against the
+//     set of existing user-group names.
+//  2. `:consolidate` (no arg yet) — suggest the cursor project's parent
+//     directory, since the common use case is "merge a sub-dir project
+//     into its parent". Displays as `~/...` when the parent lives under
+//     home so the suggestion reads the way users typically write paths.
 func (a *App) tryComplete() {
 	type spec struct{ prefix string }
 	prefixes := []spec{
@@ -116,6 +124,24 @@ func (a *App) tryComplete() {
 			return
 		}
 		a.commandBuf = s.prefix + common
+		return
+	}
+
+	// :consolidate parent-suggestion. Fires only when the arg slot is
+	// still empty — once the user starts typing an arg we don't
+	// override it (they may know a target that isn't the parent).
+	if a.commandBuf == "consolidate" || a.commandBuf == "consolidate " {
+		g := a.sessions.CursorGroup()
+		if g == nil || g.Path == "" {
+			return
+		}
+		parent := filepath.Dir(g.Path)
+		// No meaningful parent for `/` or single-segment paths;
+		// skip rather than offering a useless completion.
+		if parent == g.Path || parent == "." || parent == "/" {
+			return
+		}
+		a.commandBuf = "consolidate " + pathutil.Display(parent)
 		return
 	}
 }
@@ -154,12 +180,21 @@ func (a *App) execCommand(line string) tea.Cmd {
 		return a.cmdDelete()
 	case "trash":
 		return a.sessions.OpenTrash()
+	case "roadmap":
+		return a.sessions.OpenRoadmap()
 	case "move", "mv":
 		return a.cmdMove()
+	case "move-to", "moveto", "mt":
+		return a.cmdMoveTo(line)
+	case "consolidate":
+		return a.cmdConsolidate(line)
 	case "group":
 		return a.cmdGroup(line)
 	case "new", "n":
 		return a.cmdNew(line)
+	case "starred", "stared", "star":
+		a.sessions.ToggleStarredVisible()
+		return nil
 	default:
 		a.sessions.Warn("unknown command: :" + verb)
 		return nil
@@ -225,6 +260,42 @@ func (a *App) cmdMove() tea.Cmd {
 	if err != nil {
 		a.sessions.Warn(err.Error())
 		return nil
+	}
+	return cmd
+}
+
+// cmdMoveTo is the inline form of `:move`: skips the directory browser
+// and routes the cursor session straight to the move-confirm card with
+// the user-typed target. Single arg expected; `~/` and `..` are
+// expanded by RequestMoveTo against the session's current cwd.
+func (a *App) cmdMoveTo(line string) tea.Cmd {
+	rest := strings.TrimSpace(strings.TrimPrefix(line, "move-to"))
+	rest = strings.TrimSpace(strings.TrimPrefix(rest, "moveto"))
+	rest = strings.TrimSpace(strings.TrimPrefix(rest, "mt"))
+	if rest == "" {
+		a.sessions.Warn(":move-to <target-cwd>  (use :move for the directory browser)")
+		return nil
+	}
+	cmd, err := a.sessions.RequestMoveTo(rest)
+	if err != nil {
+		a.sessions.Warn(err.Error())
+	}
+	return cmd
+}
+
+// cmdConsolidate operates at the group level: every session under the
+// cursor group is moved to the typed target cwd, and the (now-empty)
+// source project dir is removed. Useful when two auto-detected
+// projects are the same logical project at different sub-paths.
+func (a *App) cmdConsolidate(line string) tea.Cmd {
+	rest := strings.TrimSpace(strings.TrimPrefix(line, "consolidate"))
+	if rest == "" {
+		a.sessions.Warn(":consolidate <target-cwd>  (cursor must be on a project row)")
+		return nil
+	}
+	cmd, err := a.sessions.RequestConsolidate(rest)
+	if err != nil {
+		a.sessions.Warn(err.Error())
 	}
 	return cmd
 }

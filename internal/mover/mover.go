@@ -118,6 +118,56 @@ func rewriteCwd(srcPath, dstPath, newCwd string) error {
 	return writer.Flush()
 }
 
+// ConsolidateGroup moves every session in g to targetCwd and removes
+// the now-empty source project dirs under ~/.claude/projects/. Use
+// case: two auto-detected project entries are actually the same
+// logical project (parent directory) and you want to merge them.
+//
+// The operation is best-effort:
+//   - A single failed Move doesn't abort the rest; the first error is
+//     remembered and returned alongside the count of successful moves.
+//   - Source dirs are cleaned via os.Remove (NOT RemoveAll), which
+//     only succeeds on empty dirs — a safety so unexpected leftover
+//     files never get force-deleted.
+//   - Sessions whose Cwd already equals targetCwd are counted as
+//     "moved" (no-op) instead of erroring out as a redundant move.
+func ConsolidateGroup(g domain.Group, targetCwd string) (moved int, firstErr error) {
+	if targetCwd == "" {
+		return 0, errors.New("target cwd is empty")
+	}
+	if fi, err := os.Stat(targetCwd); err != nil || !fi.IsDir() {
+		return 0, fmt.Errorf("target %q is not an existing directory", targetCwd)
+	}
+
+	sourceDirs := map[string]struct{}{}
+	for _, s := range g.Sessions {
+		if s.FilePath == "" {
+			continue
+		}
+		sourceDirs[filepath.Dir(s.FilePath)] = struct{}{}
+		if s.Cwd == targetCwd {
+			moved++
+			continue
+		}
+		if _, err := Move(s, targetCwd); err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("move %s: %w", s.ID, err)
+			}
+			continue
+		}
+		moved++
+	}
+
+	targetDir := filepath.Join(claudefs.ProjectsRoot(), EncodeCwd(targetCwd))
+	for dir := range sourceDirs {
+		if dir == targetDir {
+			continue
+		}
+		_ = os.Remove(dir)
+	}
+	return moved, firstErr
+}
+
 // maybeRewriteCwd returns line unchanged if it's not a JSON object with a
 // "cwd" field, otherwise returns a re-serialized line with cwd replaced.
 // Key order is not preserved in the rewritten form (Go's map iteration).

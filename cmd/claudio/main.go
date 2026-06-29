@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -8,12 +9,25 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/matiri132/claudio/internal/backend"
+	"github.com/matiri132/claudio/internal/backend/claude"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/metadata"
 	"github.com/matiri132/claudio/internal/statusline"
 	"github.com/matiri132/claudio/internal/terminal"
 	"github.com/matiri132/claudio/internal/tui"
 )
+
+// buildRegistry assembles the multi-backend registry. Today only the
+// Claude backend is registered; new backends plug in here. The TUI
+// does not yet consume the registry — that's R3 in the refactor plan
+// — so the wiring sits next to the legacy code paths and is exercised
+// via the `claudio backend` subcommand.
+func buildRegistry() *backend.Registry {
+	r := backend.NewRegistry()
+	r.Register(claude.New())
+	return r
+}
 
 func main() {
 	if len(os.Args) > 1 {
@@ -31,6 +45,16 @@ func main() {
 			}
 			if err := runStatusline(sub); err != nil {
 				fmt.Fprintln(os.Stderr, "claudio statusline:", err)
+				os.Exit(1)
+			}
+			return
+		case "backend":
+			sub := ""
+			if len(os.Args) > 2 {
+				sub = os.Args[2]
+			}
+			if err := runBackend(sub, os.Args[3:]); err != nil {
+				fmt.Fprintln(os.Stderr, "claudio backend:", err)
 				os.Exit(1)
 			}
 			return
@@ -148,9 +172,48 @@ Usage:
   claudio statusline install  wire claudio's statusline into Claude (real rate-limit %)
   claudio statusline uninstall  restore the previous statusline
   claudio statusline status   show install state + last cached data
+  claudio backend list        list registered backends and install state (debug)
+  claudio backend sessions    print session counts per backend (debug)
   claudio version             print version
   claudio help                show this message
 
 Config: ~/.config/claudio/config.toml (override with $CLAUDIO_CONFIG)
 Override terminal at runtime with $CLAUDIO_TERMINAL.`)
+}
+
+// runBackend is the introspection entrypoint for the multi-backend
+// registry. It's intentionally separate from the user-facing path so
+// the abstraction can be smoke-tested without touching the TUI.
+func runBackend(sub string, args []string) error {
+	r := buildRegistry()
+	switch sub {
+	case "list", "":
+		fmt.Printf("%-10s  %-9s  %-8s  %s\n", "NAME", "INSTALLED", "BIN", "ROOT")
+		for _, b := range r.All() {
+			inst := b.Detect()
+			yn := "no"
+			if inst.Installed {
+				yn = "yes"
+			}
+			bin := inst.Bin
+			if bin == "" {
+				bin = "-"
+			}
+			fmt.Printf("%-10s  %-9s  %-8s  %s\n", b.Name(), yn, bin, inst.Root)
+		}
+		return nil
+	case "sessions":
+		ctx := context.Background()
+		for _, b := range r.Enabled() {
+			sessions, err := b.ListSessions(ctx)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "%s: %v\n", b.Name(), err)
+				continue
+			}
+			fmt.Printf("%s: %d sessions\n", b.Name(), len(sessions))
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown subcommand %q; use list / sessions", sub)
+	}
 }

@@ -31,15 +31,54 @@ type UserGroup struct {
 	Notes string `toml:"notes,omitempty"`
 }
 
+// SessionEntry is per-session metadata keyed by session UUID. Today only
+// Starred is honored; Notes is reserved for a future `:note` verb.
+type SessionEntry struct {
+	Starred bool   `toml:"starred,omitempty"`
+	Notes   string `toml:"notes,omitempty"`
+}
+
+func (e SessionEntry) IsEmpty() bool {
+	return !e.Starred && e.Notes == ""
+}
+
+// RoadmapEntry tracks per-backlog-item user state surfaced by the
+// `:roadmap` view. Keyed by `roadmap.Item.ID` (a SHA-256 hash of the
+// title) so it survives reorderings of BACKLOG.md as long as titles
+// don't change. Both fields are omitempty so entries with no
+// interaction don't bloat projects.toml.
+type RoadmapEntry struct {
+	Flagged bool `toml:"flagged,omitempty"`
+	Upvotes int  `toml:"upvotes,omitempty"`
+}
+
+func (e RoadmapEntry) IsEmpty() bool {
+	return !e.Flagged && e.Upvotes == 0
+}
+
+// UIPrefs is small, scalar UI state that the user expects to survive a
+// restart. Today it carries only the starred-panel hide bit; the file
+// stays a flat namespace under `[ui]` so future toggles can land here
+// without schema churn.
+type UIPrefs struct {
+	HideStarred bool `toml:"hide_starred,omitempty"`
+}
+
 // Store is the in-memory view of ~/.config/claudio/projects.toml.
 type Store struct {
-	entries map[string]Entry
-	groups  map[string]UserGroup
+	entries  map[string]Entry
+	groups   map[string]UserGroup
+	sessions map[string]SessionEntry
+	roadmap  map[string]RoadmapEntry
+	ui       UIPrefs
 }
 
 type fileSchema struct {
-	Projects map[string]Entry     `toml:"projects"`
-	Groups   map[string]UserGroup `toml:"groups"`
+	Projects map[string]Entry        `toml:"projects"`
+	Groups   map[string]UserGroup    `toml:"groups"`
+	Sessions map[string]SessionEntry `toml:"sessions"`
+	Roadmap  map[string]RoadmapEntry `toml:"roadmap"`
+	UI       UIPrefs                 `toml:"ui"`
 }
 
 func Path() string {
@@ -56,8 +95,10 @@ func Path() string {
 
 func Load() (*Store, error) {
 	s := &Store{
-		entries: map[string]Entry{},
-		groups:  map[string]UserGroup{},
+		entries:  map[string]Entry{},
+		groups:   map[string]UserGroup{},
+		sessions: map[string]SessionEntry{},
+		roadmap:  map[string]RoadmapEntry{},
 	}
 	data, err := os.ReadFile(Path())
 	if err != nil {
@@ -76,6 +117,13 @@ func Load() (*Store, error) {
 	if fs.Groups != nil {
 		s.groups = fs.Groups
 	}
+	if fs.Sessions != nil {
+		s.sessions = fs.Sessions
+	}
+	if fs.Roadmap != nil {
+		s.roadmap = fs.Roadmap
+	}
+	s.ui = fs.UI
 	return s, nil
 }
 
@@ -89,7 +137,7 @@ func (s *Store) Save() error {
 		return err
 	}
 	enc := toml.NewEncoder(tmp)
-	if err := enc.Encode(fileSchema{Projects: s.entries, Groups: s.groups}); err != nil {
+	if err := enc.Encode(fileSchema{Projects: s.entries, Groups: s.groups, Sessions: s.sessions, Roadmap: s.roadmap, UI: s.ui}); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmp.Name())
 		return err
@@ -255,6 +303,128 @@ func (s *Store) ProjectGroups(path string) []string {
 		return nil
 	}
 	out := append([]string(nil), e.Groups...)
+	sort.Strings(out)
+	return out
+}
+
+// ----- session stars -----
+
+// IsStarred reports whether the session UUID has been marked starred.
+func (s *Store) IsStarred(sessionID string) bool {
+	if s.sessions == nil {
+		return false
+	}
+	return s.sessions[sessionID].Starred
+}
+
+// ToggleStar flips the starred bit for sessionID and persists. If the
+// resulting SessionEntry has no other content, the entire row is dropped
+// from projects.toml to keep the file tidy.
+func (s *Store) ToggleStar(sessionID string) error {
+	if sessionID == "" {
+		return errors.New("session id is required")
+	}
+	if s.sessions == nil {
+		s.sessions = map[string]SessionEntry{}
+	}
+	e := s.sessions[sessionID]
+	e.Starred = !e.Starred
+	if e.IsEmpty() {
+		delete(s.sessions, sessionID)
+	} else {
+		s.sessions[sessionID] = e
+	}
+	return s.Save()
+}
+
+// ----- roadmap (BACKLOG.md interactions) -----
+
+// Roadmap returns the per-item user state for the given hash, or the
+// zero value when the item has never been flagged or upvoted.
+func (s *Store) Roadmap(id string) RoadmapEntry {
+	if s.roadmap == nil {
+		return RoadmapEntry{}
+	}
+	return s.roadmap[id]
+}
+
+// ToggleRoadmapFlag flips the Flagged bit on the roadmap entry,
+// persisting the change. Empty entries (no flag + 0 upvotes) are
+// pruned from the map so projects.toml stays tidy.
+func (s *Store) ToggleRoadmapFlag(id string) error {
+	if id == "" {
+		return errors.New("item id is required")
+	}
+	if s.roadmap == nil {
+		s.roadmap = map[string]RoadmapEntry{}
+	}
+	e := s.roadmap[id]
+	e.Flagged = !e.Flagged
+	if e.IsEmpty() {
+		delete(s.roadmap, id)
+	} else {
+		s.roadmap[id] = e
+	}
+	return s.Save()
+}
+
+// AdjustRoadmapUpvotes adds delta to the upvote counter and persists.
+// Clamps at 0 (no negative votes) — downvote on a 0-vote item is a
+// no-op rather than a refusal so the keybind feels frictionless.
+func (s *Store) AdjustRoadmapUpvotes(id string, delta int) error {
+	if id == "" {
+		return errors.New("item id is required")
+	}
+	if s.roadmap == nil {
+		s.roadmap = map[string]RoadmapEntry{}
+	}
+	e := s.roadmap[id]
+	e.Upvotes += delta
+	if e.Upvotes < 0 {
+		e.Upvotes = 0
+	}
+	if e.IsEmpty() {
+		delete(s.roadmap, id)
+	} else {
+		s.roadmap[id] = e
+	}
+	return s.Save()
+}
+
+// ----- UI prefs -----
+
+// HideStarred reports whether the user has hidden the "★ Starred" panel
+// via the `:starred` command. Persisted across restarts.
+func (s *Store) HideStarred() bool {
+	return s.ui.HideStarred
+}
+
+// SetHideStarred persists the panel-visibility bit. Use the toggle form
+// (ToggleStarredVisible) from the TUI to keep semantics symmetric with
+// ToggleStar.
+func (s *Store) SetHideStarred(v bool) error {
+	s.ui.HideStarred = v
+	return s.Save()
+}
+
+// ToggleStarredVisible flips the hide-starred-panel bit and persists.
+func (s *Store) ToggleStarredVisible() (hidden bool, err error) {
+	s.ui.HideStarred = !s.ui.HideStarred
+	return s.ui.HideStarred, s.Save()
+}
+
+// StarredIDs returns the UUIDs of all starred sessions, in stable
+// alphabetic order (callers usually re-sort by LastActivity).
+func (s *Store) StarredIDs() []string {
+	if s.sessions == nil {
+		return nil
+	}
+	out := make([]string, 0, len(s.sessions))
+	for id, e := range s.sessions {
+		if e.Starred {
+			out = append(out, id)
+		}
+	}
 	sort.Strings(out)
 	return out
 }
