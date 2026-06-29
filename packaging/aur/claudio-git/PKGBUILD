@@ -29,12 +29,14 @@ build() {
   cd "$_pkgname"
   export CGO_ENABLED=0
   export GOFLAGS="-mod=readonly -modcacherw -trimpath -buildmode=pie"
-  go build -ldflags="-s -w -linkmode=external" -o claudio ./cmd/claudio
+  go build -ldflags="-s -w" -o claudio ./cmd/claudio
 }
 
 package() {
   cd "$_pkgname"
-  install -Dm755 claudio      "$pkgdir/usr/bin/claudio"
-  install -Dm644 LICENSE   "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm755 claudio    "$pkgdir/usr/bin/claudio"
+  install -Dm644 LICENSE    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md  "$pkgdir/usr/share/doc/$pkgname/README.md"
+  # :roadmap resolves /usr/share/claudio/BACKLOG.md as its system-install fallback
+  install -Dm644 BACKLOG.md "$pkgdir/usr/share/claudio/BACKLOG.md"
 }

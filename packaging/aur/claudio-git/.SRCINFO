@@ -1,0 +1,21 @@
+pkgbase = claudio-git
+	pkgdesc = k9s-style TUI for Claude Code: sessions, rate-limit gauges, project groups
+	pkgver = r1.0000000
+	pkgrel = 1
+	url = https://github.com/matiri132/claudio
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = go
+	makedepends = git
+	depends = jq
+	optdepends = kitty: terminal launcher target
+	optdepends = alacritty: terminal launcher target
+	optdepends = wezterm: terminal launcher target
+	optdepends = ghostty: terminal launcher target
+	provides = claudio
+	conflicts = claudio
+	source = claudio::git+https://github.com/matiri132/claudio.git
+	sha256sums = SKIP
+
+pkgname = claudio-git
