@@ -61,6 +61,7 @@ func ParseSummary(path string) (domain.SessionSummary, error) {
 	scan.Buffer(make([]byte, 0, 1<<20), 16<<20)
 
 	var firstTS, lastTS time.Time
+	var firstCwd string
 	for scan.Scan() {
 		var e rawEntry
 		if err := json.Unmarshal(scan.Bytes(), &e); err != nil {
@@ -72,8 +73,19 @@ func ParseSummary(path string) (domain.SessionSummary, error) {
 		if e.AITitle != "" {
 			s.Title = e.AITitle
 		}
-		if e.Cwd != "" && s.Cwd == "" {
-			s.Cwd = e.Cwd
+		if e.Cwd != "" {
+			if firstCwd == "" {
+				firstCwd = e.Cwd
+			}
+			// Claude buckets a session by the cwd it was launched from,
+			// encoding that path as the transcript's parent dir. A session
+			// may `cd` elsewhere mid-run, recording other cwd values, but
+			// `claude --resume <id>` only finds the session when invoked
+			// from the launch cwd. So prefer the transcript cwd whose
+			// encoding matches the bucket dir; fall back to first-seen.
+			if s.Cwd == "" && EncodeProjectDir(e.Cwd) == parentDir {
+				s.Cwd = e.Cwd
+			}
 		}
 		if e.Timestamp != "" {
 			if t, err := time.Parse(time.RFC3339Nano, e.Timestamp); err == nil {
@@ -117,6 +129,12 @@ func ParseSummary(path string) (domain.SessionSummary, error) {
 	}
 	if !lastTS.IsZero() {
 		s.LastActivity = lastTS
+	}
+	if s.Cwd == "" {
+		// No transcript cwd matched the bucket (e.g. an old transcript, or
+		// one that only recorded post-`cd` cwds). Use the first one seen so
+		// the session still has a recoverable launch dir.
+		s.Cwd = firstCwd
 	}
 	if s.ID == "" {
 		s.ID = trimExt(filepath.Base(path))
