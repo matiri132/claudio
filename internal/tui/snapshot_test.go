@@ -78,12 +78,9 @@ func snapshot(t *testing.T, app *App, name string) {
 	testkit.Golden(t, name+".golden.txt", []byte(app.View()+"\n"))
 }
 
-// The screens every later change must not alter by accident.
-//
-// Tests that act on a row press "j" twice first: on a fresh start the table
-// cursor is unset (-1) and Enter / d are ignored until it moves. That is
-// the current behaviour, reproduced here on purpose; two presses land on
-// the second row, acme-api, which has two sessions.
+// The screens every later change must not alter by accident. Tests that
+// act on a row press "j" first to land on the second one, acme-api, which
+// has two sessions.
 func TestSnapshots(t *testing.T) {
 	t.Run("groups", func(t *testing.T) {
 		app := newTestApp(t)
@@ -91,23 +88,27 @@ func TestSnapshots(t *testing.T) {
 	})
 	t.Run("describe_group", func(t *testing.T) {
 		app := newTestApp(t)
-		press(app, "j", "j", "d")
+		press(app, "j", "d")
 		snapshot(t, app, "describe_group")
 	})
 	t.Run("detail", func(t *testing.T) {
 		app := newTestApp(t)
-		press(app, "j", "j", "enter")
+		press(app, "j", "enter")
 		snapshot(t, app, "detail")
 	})
 	t.Run("describe_session", func(t *testing.T) {
 		app := newTestApp(t)
-		press(app, "j", "j", "enter", "j", "d")
+		press(app, "j", "enter", "j", "d")
 		snapshot(t, app, "describe_session")
 	})
-	t.Run("enter_before_moving_cursor", func(t *testing.T) {
+	// Enter must work on a fresh start, without moving the cursor first.
+	t.Run("enter_on_start", func(t *testing.T) {
 		app := newTestApp(t)
 		press(app, "enter")
-		snapshot(t, app, "enter_before_moving_cursor")
+		if app.sessions.mode != modeDetail {
+			t.Fatalf("Enter on start: mode = %d, want modeDetail", app.sessions.mode)
+		}
+		snapshot(t, app, "enter_on_start")
 	})
 	t.Run("help", func(t *testing.T) {
 		app := newTestApp(t)
