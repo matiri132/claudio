@@ -12,6 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/matiri132/claudio/internal/pathutil"
 )
 
 //go:embed script.sh
@@ -48,23 +50,13 @@ type Data struct {
 // ScriptPath is where claudio's statusline script lives on disk after install.
 // Lives under $XDG_DATA_HOME so the user's $XDG_CONFIG_HOME stays editable.
 func ScriptPath() string {
-	base := os.Getenv("XDG_DATA_HOME")
-	if base == "" {
-		h, _ := os.UserHomeDir()
-		base = filepath.Join(h, ".local", "share")
-	}
-	return filepath.Join(base, "claudio", "statusline.sh")
+	return filepath.Join(pathutil.DataDir(), "statusline.sh")
 }
 
 // cacheBase returns the parent directory under XDG_CACHE_HOME that holds
 // claudio's per-session statusline caches.
 func cacheBase() string {
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		h, _ := os.UserHomeDir()
-		base = filepath.Join(h, ".cache")
-	}
-	return filepath.Join(base, "claudio")
+	return pathutil.CacheDir()
 }
 
 // SessionsDir is where per-session statusline cache files live, one JSON
@@ -81,20 +73,14 @@ func CachePath() string {
 }
 
 func backupPath() string {
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		h, _ := os.UserHomeDir()
-		base = filepath.Join(h, ".config")
-	}
-	return filepath.Join(base, "claudio", "statusline-backup.json")
+	return filepath.Join(pathutil.ConfigDir(), "statusline-backup.json")
 }
 
 func settingsPath() string {
 	if v := os.Getenv("CLAUDE_SETTINGS"); v != "" {
 		return v
 	}
-	h, _ := os.UserHomeDir()
-	return filepath.Join(h, ".claude", "settings.json")
+	return filepath.Join(pathutil.ClaudeDir(), "settings.json")
 }
 
 // Install writes the claudio statusline script and rewires

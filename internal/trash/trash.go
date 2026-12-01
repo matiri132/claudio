@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/matiri132/claudio/internal/domain"
+	"github.com/matiri132/claudio/internal/pathutil"
 )
 
 // Entry is the on-disk metadata for a trashed session. Mirrored as meta.json
@@ -34,12 +35,7 @@ func Root() string {
 	if v := os.Getenv("CLAUDIO_TRASH"); v != "" {
 		return v
 	}
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		h, _ := os.UserHomeDir()
-		base = filepath.Join(h, ".cache")
-	}
-	return filepath.Join(base, "claudio", "trash")
+	return filepath.Join(pathutil.CacheDir(), "trash")
 }
 
 // Send moves a session JSONL into the trash. Writes the gzipped transcript

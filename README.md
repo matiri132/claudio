@@ -297,9 +297,26 @@ go test ./...            # short tests
 make test                # same
 ```
 
-Smoke tests for parsers and stores are gated behind environment variables so
-they don't run by default (they touch the user's real `~/.claude` and
-`~/.cache`).
+Tests never touch the real `~/.claude`, `~/.config/claudio` or `~/.cache`:
+they run against the fictional transcripts in `testdata/claude/` with a
+temporary `HOME` (`internal/testkit`). Golden files are regenerated with
+`go test ./... -update`; review the diff before committing it.
+
+### Trying a binary before merging
+
+```bash
+make smoke                  # build + binary-level checks in a throwaway HOME
+make try PR=12              # run PR #12 against fictional fixtures (level 1)
+make try PR=12 LEVEL=2      # ... against a copy of your real data
+make try PR=12 LEVEL=3      # ... against real data and the real claude (backs up first)
+make try PR=some/branch     # a branch on origin, before its PR exists
+make try PR=local           # same, for the current working tree
+```
+
+`make try` stores the binary under `~/.cache/claudio/pr/<PR>/` and never
+replaces the installed `claudio`. Levels 1 and 2 use a fake `claude`
+(`scripts/fake-claude.sh`) that records how it was invoked instead of
+calling a model. `claudio version` prints the build and the level in use.
 
 The TUI is a single Bubble Tea program. New commands plug into
 `internal/tui/app.go::execCommand` (one switch case + a `cmd<Name>` helper).

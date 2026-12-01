@@ -10,17 +10,13 @@ import (
 	"syscall"
 
 	"github.com/matiri132/claudio/internal/config"
+	"github.com/matiri132/claudio/internal/pathutil"
 )
 
 // LogPath returns the path where claudio writes diagnostics for each spawned
 // terminal. Lives under $XDG_CACHE_HOME/claudio (or ~/.cache/claudio).
 func LogPath() string {
-	base := os.Getenv("XDG_CACHE_HOME")
-	if base == "" {
-		h, _ := os.UserHomeDir()
-		base = filepath.Join(h, ".cache")
-	}
-	return filepath.Join(base, "claudio", "last-spawn.log")
+	return filepath.Join(pathutil.CacheDir(), "last-spawn.log")
 }
 
 // Spawn launches a new terminal window running claude with cwd set. When

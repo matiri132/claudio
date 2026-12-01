@@ -29,6 +29,21 @@ func buildRegistry() *backend.Registry {
 	return r
 }
 
+// version is injected at build time with
+// -ldflags "-X main.version=<value>" (see Makefile). A plain `go build`
+// reports "dev" so an unstamped binary is never mistaken for a release.
+var version = "dev"
+
+// versionLine reports the build version and, when the binary runs under
+// scripts/try.sh, the isolation level it was started with.
+func versionLine() string {
+	line := "claudio " + version
+	if lvl := os.Getenv("CLAUDIO_TRY_LEVEL"); lvl != "" {
+		line += " (try level " + lvl + ")"
+	}
+	return line
+}
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -62,7 +77,7 @@ func main() {
 			printHelp()
 			return
 		case "version", "-v", "--version":
-			fmt.Println("claudio 0.1.0")
+			fmt.Println(versionLine())
 			return
 		default:
 			fmt.Fprintf(os.Stderr, "unknown command: %s\n\n", os.Args[1])
