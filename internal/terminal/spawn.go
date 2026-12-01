@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/matiri132/claudio/internal/config"
+	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/pathutil"
 )
 
@@ -19,21 +20,21 @@ func LogPath() string {
 	return filepath.Join(pathutil.CacheDir(), "last-spawn.log")
 }
 
-// Spawn launches a new terminal window running claude with cwd set. When
-// sessionID is non-empty, claude resumes that session via `--resume <id>`;
-// when empty, claude launches a fresh session in the given cwd (used by
-// `:new` for project bootstrap). If initialPrompt is non-empty, it's
-// passed as claude's positional prompt argument so the session opens with
-// that input already submitted (e.g. "/init" to kick off auto-analysis).
-// The process is detached so closing claudio does not kill it. If claude
-// exits non-zero, the terminal pauses with a `read` prompt so the user
-// can read the error before the window closes.
-func Spawn(cfg config.Config, cwd, sessionID, initialPrompt string) error {
-	if cwd == "" {
-		return errors.New("session has no recoverable cwd")
-	}
-	if fi, err := os.Stat(cwd); err != nil || !fi.IsDir() {
-		return fmt.Errorf("cwd %q does not exist", cwd)
+// selfPath returns the claudio binary the terminal must run. It is the
+// running executable, so a binary under test (make try) launches sessions
+// with itself and not with whatever `claudio` is installed in PATH.
+var selfPath = os.Executable
+
+// Spawn opens a new terminal window that runs `claudio run ...`, which in
+// turn replaces itself with claude (see internal/launch). o.SessionID
+// resumes a session; otherwise a fresh one starts in o.Cwd, with
+// o.NewSessionID as its id when set and o.InitialPrompt as its first
+// message. The process is detached so closing claudio does not kill it.
+// If claude exits non-zero, the terminal pauses with a `read` prompt so
+// the user can read the error before the window closes.
+func Spawn(cfg config.Config, o launch.Options) error {
+	if err := o.Validate(); err != nil {
+		return err
 	}
 	claudeBin := cfg.Claude.Bin
 	if claudeBin == "" {
@@ -42,11 +43,15 @@ func Spawn(cfg config.Config, cwd, sessionID, initialPrompt string) error {
 	if _, err := exec.LookPath(claudeBin); err != nil {
 		return fmt.Errorf("claude binary %q not found in PATH", claudeBin)
 	}
+	self, err := selfPath()
+	if err != nil {
+		return fmt.Errorf("cannot locate the claudio binary: %w", err)
+	}
 
 	logPath := LogPath()
 	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
 
-	script := buildScript(claudeBin, cwd, sessionID, initialPrompt, logPath)
+	script := buildScript(self, o, logPath)
 	argv, err := resolveArgv(cfg, script)
 	if err != nil {
 		return err
@@ -67,26 +72,32 @@ func Spawn(cfg config.Config, cwd, sessionID, initialPrompt string) error {
 	return nil
 }
 
-func buildScript(claudeBin, cwd, sessionID, initialPrompt, logPath string) string {
-	qBin := shellSingleQuote(claudeBin)
-	qCwd := shellSingleQuote(cwd)
+// buildScript returns the shell script the terminal executes. It only
+// carries what `claudio run` needs to rebuild the launch (cwd, session id,
+// name, prompt); the claude arguments and environment are decided inside
+// the terminal by `claudio run`.
+func buildScript(self string, o launch.Options, logPath string) string {
+	qCwd := shellSingleQuote(o.Cwd)
 	qLog := shellSingleQuote(logPath)
 
-	// Resume an existing session when an id is provided; otherwise just run
-	// claude in cwd for a fresh session (used by `:new`).
-	claudeInvocation := qBin
-	sessionLog := "session=(new)"
-	if sessionID != "" {
-		qID := shellSingleQuote(sessionID)
-		claudeInvocation = qBin + " --resume " + qID
-		sessionLog = "session=" + qID
+	parts := []string{shellSingleQuote(self)}
+	for _, a := range launch.RunArgs(o) {
+		parts = append(parts, shellSingleQuote(a))
 	}
-	// Optional initial prompt (e.g. "/init" for auto-initialization on
-	// new projects). Passed as claude's positional [prompt] arg.
-	if initialPrompt != "" {
-		claudeInvocation += " " + shellSingleQuote(initialPrompt)
-	}
+	invocation := strings.Join(parts, " ")
 
+	sessionLog := "session=(new)"
+	switch {
+	case o.SessionID != "":
+		sessionLog = "session=" + o.SessionID
+	case o.NewSessionID != "":
+		sessionLog = "session=(new " + o.NewSessionID + ")"
+	}
+	qSession := shellSingleQuote(sessionLog)
+
+	// Values reach printf as arguments, never spliced into its format
+	// string, so a cwd with spaces or quotes cannot break the script.
+	//
 	// The block deliberately avoids `exec` so bash stays alive to handle a
 	// non-zero exit code from claude with a `read` prompt — otherwise the
 	// terminal closes too fast to see the error.
@@ -94,10 +105,10 @@ func buildScript(claudeBin, cwd, sessionID, initialPrompt, logPath string) strin
 LOG=` + qLog + `
 mkdir -p "$(dirname "$LOG")"
 {
-  printf '[%s] spawn ` + sessionLog + ` cwd=` + qCwd + ` bin=` + qBin + `\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+  printf '[%s] spawn %s cwd=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" ` + qSession + ` ` + qCwd + `
 } >> "$LOG"
 cd ` + qCwd + ` || { echo "[claudio] cd failed" | tee -a "$LOG"; sleep 5; exit 2; }
-` + claudeInvocation + `
+` + invocation + `
 code=$?
 printf '[%s] exit=%d\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$code" >> "$LOG"
 if [ "$code" -ne 0 ]; then

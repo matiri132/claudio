@@ -12,6 +12,7 @@ import (
 	"github.com/matiri132/claudio/internal/backend"
 	"github.com/matiri132/claudio/internal/backend/claude"
 	"github.com/matiri132/claudio/internal/config"
+	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/metadata"
 	"github.com/matiri132/claudio/internal/statusline"
 	"github.com/matiri132/claudio/internal/terminal"
@@ -60,6 +61,12 @@ func main() {
 			}
 			if err := runStatusline(sub); err != nil {
 				fmt.Fprintln(os.Stderr, "claudio statusline:", err)
+				os.Exit(1)
+			}
+			return
+		case "run":
+			if err := runRun(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "claudio run:", err)
 				os.Exit(1)
 			}
 			return
@@ -139,6 +146,29 @@ func runInit() error {
 	return nil
 }
 
+// runRun is what the terminal emulator executes for every session claudio
+// opens. It resolves the claude invocation and replaces itself with it, so
+// on success it never returns.
+func runRun(args []string) error {
+	o, dryRun, err := launch.ParseRunArgs(args)
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintln(os.Stderr, "claudio run: warning loading config:", err)
+	}
+	plan, err := launch.NewPlan(cfg, o, os.Environ())
+	if err != nil {
+		return err
+	}
+	if dryRun {
+		fmt.Print(plan.Describe())
+		return nil
+	}
+	return plan.Exec()
+}
+
 func runStatusline(sub string) error {
 	switch sub {
 	case "install":
@@ -187,6 +217,9 @@ Usage:
   claudio statusline install  wire claudio's statusline into Claude (real rate-limit %)
   claudio statusline uninstall  restore the previous statusline
   claudio statusline status   show install state + last cached data
+  claudio run --cwd <dir> [--session <id> | --new-session <uuid>] [--name <n>] [--prompt <p>] [--dry-run]
+                              start claude for a session (used by the terminal claudio opens);
+                              --dry-run prints the invocation instead of running it
   claudio backend list        list registered backends and install state (debug)
   claudio backend sessions    print session counts per backend (debug)
   claudio version             print version

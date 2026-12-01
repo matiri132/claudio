@@ -18,6 +18,7 @@ import (
 	"github.com/matiri132/claudio/internal/claudefs"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
+	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/mover"
 	"github.com/matiri132/claudio/internal/procs"
 	"github.com/matiri132/claudio/internal/statusline"
@@ -143,7 +144,11 @@ func mapFsnotifyOp(op fsnotify.Op) backend.EventKind {
 // Spawn launches `claude` (or `claude --resume <id>`) in a new
 // terminal window using the existing terminal package.
 func (*Backend) Spawn(cfg config.Config, opts backend.SpawnOptions) error {
-	return terminal.Spawn(cfg, opts.Cwd, opts.SessionID, opts.InitialPrompt)
+	o := launch.Options{Cwd: opts.Cwd, SessionID: opts.SessionID, InitialPrompt: opts.InitialPrompt}
+	if o.SessionID == "" {
+		o.NewSessionID = launch.NewSessionID()
+	}
+	return terminal.Spawn(cfg, o)
 }
 
 // --- LiveDetector ---

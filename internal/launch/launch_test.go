@@ -1,0 +1,127 @@
+package launch
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/matiri132/claudio/internal/config"
+)
+
+func TestArgs(t *testing.T) {
+	cfg := config.Default()
+	cases := []struct {
+		name string
+		o    Options
+		want []string
+	}{
+		{"resume", Options{SessionID: "abc"}, []string{"--resume", "abc"}},
+		{"resume with prompt", Options{SessionID: "abc", InitialPrompt: "go on"}, []string{"--resume", "abc", "go on"}},
+		{"new with id and name", Options{NewSessionID: "u-1", Name: "ACME-1 fix"}, []string{"--session-id", "u-1", "--name", "ACME-1 fix"}},
+		{"new with prompt", Options{NewSessionID: "u-1", InitialPrompt: "/init a b"}, []string{"--session-id", "u-1", "/init a b"}},
+		{"resume wins over new id", Options{SessionID: "abc", NewSessionID: "u-1", Name: "x"}, []string{"--resume", "abc"}},
+		{"bare", Options{}, nil},
+	}
+	for _, c := range cases {
+		if got := Args(cfg, c.o); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: Args = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestCleanEnv(t *testing.T) {
+	in := []string{
+		"PATH=/usr/bin",
+		"CLAUDECODE=1",
+		"CLAUDE_CODE_CHILD_SESSION=1",
+		"CLAUDE_CODE_USE_BEDROCK=1", // user configuration: must survive
+		"EDITOR=vim",
+		"CLAUDE_CODE_SESSION_ID=abc",
+		"AI_AGENT=claude",
+	}
+	kept, removed := CleanEnv(in)
+	wantKept := []string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "EDITOR=vim"}
+	wantRemoved := []string{"AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID"}
+	if !reflect.DeepEqual(kept, wantKept) {
+		t.Errorf("kept = %q, want %q", kept, wantKept)
+	}
+	if !reflect.DeepEqual(removed, wantRemoved) {
+		t.Errorf("removed = %q, want %q", removed, wantRemoved)
+	}
+}
+
+func TestRunArgsRoundTrip(t *testing.T) {
+	cases := []Options{
+		{Cwd: "/w", SessionID: "abc"},
+		{Cwd: "/w dir/with space", NewSessionID: "u-1", Name: "ACME-1 it's a 'title'", InitialPrompt: "/init --flag-looking text"},
+		{Cwd: "/w"},
+	}
+	for _, o := range cases {
+		got, dry, err := ParseRunArgs(RunArgs(o)[1:])
+		if err != nil || dry || !reflect.DeepEqual(got, o) {
+			t.Errorf("round trip of %+v = %+v, dry=%v, err=%v", o, got, dry, err)
+		}
+	}
+}
+
+func TestParseRunArgsErrors(t *testing.T) {
+	if _, _, err := ParseRunArgs([]string{"--bogus"}); err == nil {
+		t.Error("unknown flag: want an error")
+	}
+	if _, _, err := ParseRunArgs([]string{"--session"}); err == nil {
+		t.Error("flag without value: want an error")
+	}
+	if _, dry, err := ParseRunArgs([]string{"--dry-run", "--cwd", "/w"}); err != nil || !dry {
+		t.Errorf("--dry-run: dry=%v err=%v", dry, err)
+	}
+}
+
+func TestNewSessionID(t *testing.T) {
+	re := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	seen := map[string]bool{}
+	for i := 0; i < 50; i++ {
+		id := NewSessionID()
+		if !re.MatchString(id) {
+			t.Fatalf("NewSessionID() = %q, not a v4 UUID", id)
+		}
+		if seen[id] {
+			t.Fatalf("duplicate id %q", id)
+		}
+		seen[id] = true
+	}
+}
+
+func TestNewPlan(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Default()
+	cfg.Claude.Bin = bin
+
+	p, err := NewPlan(cfg, Options{Cwd: dir, SessionID: "abc"}, []string{"PATH=/usr/bin", "CLAUDECODE=1", "SECRET=hunter2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc := p.Describe()
+	for _, want := range []string{"bin: " + bin, "cwd: " + dir, "arg: --resume", "arg: abc", "env-removed: CLAUDECODE"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("Describe() missing %q:\n%s", want, desc)
+		}
+	}
+	if strings.Contains(desc, "hunter2") || strings.Contains(desc, "SECRET") {
+		t.Errorf("Describe() leaks the environment:\n%s", desc)
+	}
+
+	if _, err := NewPlan(cfg, Options{Cwd: filepath.Join(dir, "missing")}, nil); err == nil {
+		t.Error("missing cwd: want an error")
+	}
+	cfg.Claude.Bin = filepath.Join(dir, "no-such-claude")
+	if _, err := NewPlan(cfg, Options{Cwd: dir}, nil); err == nil {
+		t.Error("missing binary: want an error")
+	}
+}

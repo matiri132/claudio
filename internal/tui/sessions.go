@@ -15,6 +15,7 @@ import (
 	"github.com/matiri132/claudio/internal/claudefs"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
+	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/metadata"
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/procs"
@@ -841,7 +842,7 @@ func markLive(sessions []domain.SessionSummary, live []procs.LiveProcess) {
 
 func resumeCmd(cfg config.Config, cwd, sessionID string) tea.Cmd {
 	return func() tea.Msg {
-		err := terminal.Spawn(cfg, cwd, sessionID, "")
+		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, SessionID: sessionID})
 		return resumeMsg{sessionID: sessionID, err: err}
 	}
 }
