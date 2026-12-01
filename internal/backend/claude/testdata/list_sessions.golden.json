@@ -20,6 +20,9 @@
     "Live": false,
     "LivePID": 0,
     "SizeBytes": 7541,
+    "Status": "",
+    "CustomTitle": "",
+    "Tickets": null,
     "ContextPct": null
   },
   {
@@ -43,6 +46,9 @@
     "Live": false,
     "LivePID": 0,
     "SizeBytes": 809,
+    "Status": "",
+    "CustomTitle": "",
+    "Tickets": null,
     "ContextPct": null
   },
   {
@@ -66,6 +72,9 @@
     "Live": false,
     "LivePID": 0,
     "SizeBytes": 1765,
+    "Status": "",
+    "CustomTitle": "",
+    "Tickets": null,
     "ContextPct": null
   }
 ]

@@ -29,11 +29,35 @@ type SessionSummary struct {
 	LivePID             int
 	SizeBytes           int64
 
+	// Status is what the session is doing right now, as reported by the
+	// status hooks: one of the Status* constants, or "" when unknown (hooks
+	// not installed, or the session never ran with them).
+	Status string
+
+	// CustomTitle is the title the user gave the session (with /rename, a
+	// title hook or claudio's :title). Empty when there is none; Title then
+	// holds the one Claude generated.
+	CustomTitle string
+
+	// Tickets are the issue keys that prefix CustomTitle, in order
+	// ("ACME-118 ACME-121 nightly ETL" -> ACME-118, ACME-121). The first
+	// one is the main ticket.
+	Tickets []string
+
 	// ContextPct is the per-session context-window usage percentage as
 	// reported by Claude on its last statusline render. Nil when no
 	// statusline cache exists for this session.
 	ContextPct *float64
 }
+
+// Session status values. They describe the last thing the session reported,
+// not whether its process is alive (that is Live).
+const (
+	StatusWorking = "working" // Claude is running a turn
+	StatusWaiting = "waiting" // Claude asked for a permission or an answer
+	StatusDone    = "done"    // the turn finished and nobody looked yet
+	StatusIdle    = "idle"    // nothing pending
+)
 
 func (s SessionSummary) TotalTokens() int {
 	return s.InputTokens + s.OutputTokens + s.CacheReadTokens + s.CacheCreationTokens

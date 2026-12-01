@@ -14,9 +14,17 @@ import (
 
 type App struct {
 	sessions    *SessionsView
+	overlay     Overlay
 	commandMode bool
 	commandBuf  string
 }
+
+// Sessions exposes the session list to registered commands (cursor
+// session, toasts).
+func (a *App) Sessions() *SessionsView { return a.sessions }
+
+// Config returns the loaded configuration.
+func (a *App) Config() config.Config { return a.sessions.cfg }
 
 func New(cfg config.Config, meta *metadata.Store) *App {
 	return &App{sessions: NewSessionsView(cfg, meta)}
@@ -30,6 +38,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if a.commandMode {
 		return a.updateCommand(msg)
 	}
+	if a.overlay != nil {
+		return a.updateOverlay(msg)
+	}
 	if k, ok := msg.(tea.KeyMsg); ok {
 		switch k.String() {
 		case "ctrl+c":
@@ -38,6 +49,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.commandMode = true
 			a.commandBuf = ""
 			return a, nil
+		}
+		if c := lookupKey(k.String()); c != nil && a.sessions.AcceptsCommandKeys() {
+			return a, c.Run(a, "")
 		}
 	}
 	var cmd tea.Cmd
@@ -196,6 +210,9 @@ func (a *App) execCommand(line string) tea.Cmd {
 		a.sessions.ToggleStarredVisible()
 		return nil
 	default:
+		if c := lookupCommand(verb); c != nil {
+			return c.Run(a, restOf(line))
+		}
 		a.sessions.Warn("unknown command: :" + verb)
 		return nil
 	}
@@ -361,13 +378,18 @@ var commandPromptStyle = lipgloss.NewStyle().
 	Bold(true)
 
 func (a *App) View() string {
-	content := a.sessions.ContentView()
-	var footer string
+	var content, footer string
+	if a.overlay != nil {
+		w, h := a.sessions.FrameBodySize()
+		content = a.sessions.FrameView(a.overlay.Title(), a.overlay.View(w, h))
+		footer = renderHelp(a.overlay.HelpLine())
+	} else {
+		content = a.sessions.ContentView()
+		footer = a.sessions.HelpLine()
+	}
 	if a.commandMode {
 		cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
 		footer = commandPromptStyle.Render(":") + a.commandBuf + cursor
-	} else {
-		footer = a.sessions.HelpLine()
 	}
 	full := content + "\n" + footer
 	// Clip every line to the current viewport width so narrow terminals

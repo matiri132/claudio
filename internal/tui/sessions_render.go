@@ -44,6 +44,58 @@ func (v *SessionsView) ContentView() string {
 	return strings.Join(parts, "\n")
 }
 
+// FrameView renders an overlay body inside the chrome of the main view:
+// banner, a "claudio ▸ <title>" breadcrumb, the body, toast and status
+// bar. The starred panel is left out so the overlay gets the height.
+func (v *SessionsView) FrameView(title, body string) string {
+	var parts []string
+	if banner := v.renderBanner(); banner != "" {
+		parts = append(parts, banner)
+	}
+	// Pad or cut the body to the available height so the status bar stays
+	// on the same row whatever the overlay draws.
+	_, h := v.FrameBodySize()
+	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
+	if len(lines) > h {
+		lines = lines[:h]
+	}
+	for len(lines) < h {
+		lines = append(lines, "")
+	}
+	parts = append(parts, renderHeader("claudio  ▸  "+title), strings.Join(lines, "\n"))
+	if toast := v.renderToast(); toast != "" {
+		parts = append(parts, toast)
+	}
+	parts = append(parts, v.renderStatusBar())
+	return strings.Join(parts, "\n")
+}
+
+// FrameBodySize is the width and height available to an overlay body.
+func (v *SessionsView) FrameBodySize() (width, height int) {
+	chrome := 4 // breadcrumb + toast + status bar + footer
+	if v.bannerVisible() {
+		chrome += bannerHeight
+	}
+	return v.width, maxInt(3, v.height-chrome)
+}
+
+// AcceptsCommandKeys reports whether single-key command shortcuts apply:
+// only in the project list and the session list, where no other input is
+// in progress.
+func (v *SessionsView) AcceptsCommandKeys() bool {
+	return v.mode == modeGroups || v.mode == modeDetail
+}
+
+// ToggleHelp opens the help card, or closes it when it is on screen.
+func (v *SessionsView) ToggleHelp() {
+	if v.mode == modeHelp {
+		v.mode = v.helpReturnTo
+		return
+	}
+	v.helpReturnTo = v.mode
+	v.mode = modeHelp
+}
+
 // shouldBoxBody reports whether the current mode renders a flat table body
 // (and therefore benefits from an outer bordered box around it). Card-style
 // modes already have their own borders so we leave them alone.
@@ -415,7 +467,7 @@ func (v *SessionsView) headerAndBody() (string, string) {
 			s := v.pendingMoveSession
 			subtitle = lipgloss.NewStyle().Faint(true).Render(
 				fmt.Sprintf("moving session %q (currently at %s)",
-					truncate(s.Title, 50), pathutil.Display(s.Cwd)))
+					truncate(displayTitle(*s), 50), pathutil.Display(s.Cwd)))
 		}
 		title := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("212")).Render(titleText)
 		header := title
@@ -459,7 +511,7 @@ func (v *SessionsView) renderSessionCard() string {
 	rows := []string{
 		cardTitle.Render("Session"),
 		labelLine("ID:", s.ID),
-		labelLine("Title:", s.Title),
+		labelLine("Title:", displayTitle(*s)),
 		labelLine("Working Dir:", s.DisplayPath()),
 		labelLine("Model:", emptyDash(s.Model)),
 		labelLine("Status:", status),
@@ -477,6 +529,7 @@ func (v *SessionsView) renderSessionCard() string {
 		labelLine("Transcript:", pathutil.Display(s.FilePath)),
 		labelLine("File Size:", humanBytes(s.SizeBytes)),
 	}
+	rows = append(rows, extraSessionCardLines(*s)...)
 	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
 }
 
@@ -498,6 +551,10 @@ func (v *SessionsView) renderHelpCard() string {
 		labelLine("  :group rm N", "remove cursor project from group"),
 		labelLine("  :group delete N", "delete user-group (with confirm)"),
 		labelLine("  :starred", "hide / show the ★ Starred panel"),
+	}
+	extraCmds, extraKeys := registeredHelpLines()
+	rows = append(rows, extraCmds...)
+	rows = append(rows,
 		labelLine("  :q / :quit", "exit claudio"),
 		"",
 		cardValue.Render("KEYS"),
@@ -514,7 +571,8 @@ func (v *SessionsView) renderHelpCard() string {
 		labelLine("  Tab", "autocomplete in command mode"),
 		labelLine("  ?", "this help"),
 		labelLine("  Ctrl+C", "quit (safety)"),
-	}
+	)
+	rows = append(rows, extraKeys...)
 	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
 }
 

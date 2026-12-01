@@ -75,7 +75,7 @@ func (v *SessionsView) renderConfirmDeleteCard() string {
 	dest := pathutil.Display(trash.Root() + "/" + s.ID + "/")
 	rows := []string{
 		cardWarn.Render("Confirm delete"),
-		labelLine("Session:", s.Title),
+		labelLine("Session:", displayTitle(*s)),
 		labelLine("Working Dir:", s.DisplayPath()),
 		labelLine("Turns:", fmt.Sprintf("%d", s.Turns)),
 		labelLine("Tokens:", humanInt(s.TotalTokens())),

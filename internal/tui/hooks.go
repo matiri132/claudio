@@ -1,0 +1,77 @@
+package tui
+
+import (
+	"github.com/matiri132/claudio/internal/domain"
+)
+
+// Extension points of the session list. A feature registers itself from an
+// init() in its own file; the list, the describe card and the loader call
+// the registered functions. This keeps features independent of each other
+// and out of the files every other feature would also have to edit.
+
+// SessionEnricher fills extra fields of the loaded sessions (status,
+// custom title, tickets, ...) in place. It runs off the UI goroutine, once
+// per refresh, after transcripts are parsed and live processes are marked.
+type SessionEnricher func(sessions []domain.SessionSummary)
+
+var sessionEnrichers []SessionEnricher
+
+// RegisterSessionEnricher adds an enricher. Enrichers run in registration
+// order and must tolerate missing data: a session without the extra
+// information is left as it was.
+func RegisterSessionEnricher(fn SessionEnricher) {
+	sessionEnrichers = append(sessionEnrichers, fn)
+}
+
+func enrichSessions(sessions []domain.SessionSummary) {
+	for _, fn := range sessionEnrichers {
+		fn(sessions)
+	}
+}
+
+// CardLine is one "Label:  value" row of a describe card.
+type CardLine struct {
+	Label string
+	Value string
+}
+
+// SessionCardLines returns extra rows for the session describe card.
+type SessionCardLines func(s domain.SessionSummary) []CardLine
+
+var sessionCardLines []SessionCardLines
+
+// RegisterSessionCardLines adds rows to the session describe card, after
+// the built-in ones.
+func RegisterSessionCardLines(fn SessionCardLines) {
+	sessionCardLines = append(sessionCardLines, fn)
+}
+
+func extraSessionCardLines(s domain.SessionSummary) []string {
+	var out []string
+	for _, fn := range sessionCardLines {
+		for _, l := range fn(s) {
+			out = append(out, labelLine(l.Label, l.Value))
+		}
+	}
+	return out
+}
+
+// sessionMarker returns the one-cell glyph in the first column of the
+// session list. The status feature replaces it to show more than
+// live / idle. It must return plain text: the table measures cells without
+// understanding ANSI escapes.
+var sessionMarker = func(s domain.SessionSummary) string {
+	if s.Live {
+		return liveGlyph
+	}
+	return idleGlyph
+}
+
+// displayTitle is the title shown for a session everywhere in the UI: the
+// user's own title when there is one, otherwise the one Claude generated.
+func displayTitle(s domain.SessionSummary) string {
+	if s.CustomTitle != "" {
+		return s.CustomTitle
+	}
+	return s.Title
+}
