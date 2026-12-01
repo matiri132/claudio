@@ -19,8 +19,9 @@ import (
 // reproducible and can be compared against golden files.
 func newTestApp(t *testing.T) *App {
 	t.Helper()
-	testkit.Home(t)
-	t.Setenv("CLAUDIO_PROJECTS_ROOT", testkit.FixturesRoot())
+	// The fixtures are copied into the fake home so every path on screen
+	// renders as "~/.claude/projects/..." whatever the checkout location.
+	testkit.HomeWithFixtures(t)
 
 	prevNow := timeNow
 	timeNow = func() time.Time { return time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC) }
