@@ -23,8 +23,12 @@ Fold the change fragments into the changelog: move the content of every
 ## Release candidate
 
 ```bash
-git tag v2.0.0-rc.1 && git push origin v2.0.0-rc.1
+git fetch origin && git tag v2.0.0-rc.1 origin/main && git push origin v2.0.0-rc.1
 ```
+
+Always tag `origin/main` explicitly (`git tag v2.0.0-rc.1 origin/main`):
+a bare `git tag` uses whatever branch is checked out. Creating the release
+from the GitHub UI also works; the workflow attaches the files to it.
 
 The `release` workflow tests, builds binaries for linux/amd64 and
 linux/arm64, the `.deb` and `.rpm` packages and `SHA256SUMS`, checks the
