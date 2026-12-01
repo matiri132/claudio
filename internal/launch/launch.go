@@ -37,6 +37,11 @@ type Options struct {
 	Name string
 	// InitialPrompt is submitted as the first message.
 	InitialPrompt string
+	// PromptFile holds the first message when it is long or should not
+	// appear on the terminal emulator's command line (a handoff note).
+	// `claudio run` reads it, deletes it and uses its content as
+	// InitialPrompt. Ignored when InitialPrompt is set.
+	PromptFile string
 }
 
 // Validate reports the first problem that would make the launch fail.
@@ -138,6 +143,9 @@ func RunArgs(o Options) []string {
 	if o.InitialPrompt != "" {
 		args = append(args, "--prompt", o.InitialPrompt)
 	}
+	if o.PromptFile != "" {
+		args = append(args, "--prompt-file", o.PromptFile)
+	}
 	return args
 }
 
@@ -161,6 +169,8 @@ func ParseRunArgs(args []string) (o Options, dryRun bool, err error) {
 			dst = &o.Name
 		case "--prompt":
 			dst = &o.InitialPrompt
+		case "--prompt-file":
+			dst = &o.PromptFile
 		default:
 			return o, dryRun, fmt.Errorf("unknown flag %q", a)
 		}
@@ -199,6 +209,15 @@ func NewPlan(cfg config.Config, o Options, environ []string) (Plan, error) {
 	resolved, err := exec.LookPath(bin)
 	if err != nil {
 		return Plan{}, fmt.Errorf("claude binary %q not found in PATH", bin)
+	}
+	if o.InitialPrompt == "" && o.PromptFile != "" {
+		data, err := os.ReadFile(o.PromptFile)
+		if err != nil {
+			return Plan{}, fmt.Errorf("prompt file: %w", err)
+		}
+		o.InitialPrompt = strings.TrimSpace(string(data))
+		// Single use: the note it came from is kept elsewhere.
+		_ = os.Remove(o.PromptFile)
 	}
 	env, removed := CleanEnv(environ)
 	return Plan{Bin: resolved, Cwd: o.Cwd, Args: Args(cfg, o), Env: env, EnvRemoved: removed}, nil
