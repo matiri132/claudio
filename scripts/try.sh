@@ -151,6 +151,21 @@ echo "try: version $(CLAUDIO_TRY_LEVEL=$LEVEL sandbox_run "$SBX" "$BIN" version)
 echo "try: sandbox $SBX"
 echo "try: fake claude log $SBX/fake-claude.log"
 
+# Remember this run so scripts/try-sim.sh (and you) can find the sandbox
+# while the TUI covers the screen: `scripts/try-sim.sh where`.
+LAST="${XDG_CACHE_HOME:-$REAL_HOME/.cache}/claudio/try-last"
+mkdir -p "$(dirname "$LAST")"
+printf 'SBX=%q\nBIN=%q\nLEVEL=%q\n' "$SBX" "$BIN" "$LEVEL" > "$LAST"
+
+# The TUI takes over the screen and hides the lines above. Give the reader
+# a moment when nothing else was asked for and a person is watching.
+if [ $# -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  echo
+  echo "try: from another terminal, 'scripts/try-sim.sh' simulates a running session in this sandbox"
+  printf 'try: press Enter to open claudio... '
+  read -r _
+fi
+
 set +e
 CLAUDIO_TRY_LEVEL="$LEVEL" sandbox_run "$SBX" "$BIN" "$@"
 code=$?

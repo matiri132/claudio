@@ -18,13 +18,17 @@ ARCHES := amd64 arm64
 # tags are vX.Y.Z or vX.Y.Z-rc.N.
 PKG_VERSION := $(patsubst v%,%,$(VERSION))
 
-.PHONY: build install uninstall init clean test try smoke dist package
+.PHONY: build install uninstall init clean test try sim smoke dist package
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/claudio
 
 try:
 	@scripts/try.sh $(PR) $(LEVEL)
+
+# make sim E=start|working|waiting|done|idle|stop|where   simulate a running session in the last `make try` sandbox
+sim:
+	@scripts/try-sim.sh $(E)
 
 smoke: build
 	@scripts/smoke.sh ./$(BIN)
