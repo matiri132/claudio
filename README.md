@@ -114,6 +114,20 @@ yay -S claudio-git
 
 This builds from the latest commit on `main`. `pacman -Rs claudio-git` to remove.
 
+### Debian / Ubuntu and Fedora / RHEL
+
+Download the package for your architecture from the
+[latest release](https://github.com/matiri132/claudio/releases/latest):
+
+```bash
+sudo apt install ./claudio_<version>_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./claudio-<version>-1.x86_64.rpm   # Fedora, RHEL
+claudio init
+```
+
+A static binary (`claudio-linux-amd64`, `claudio-linux-arm64`) is published
+with each release for other distributions; `SHA256SUMS` lists the checksums.
+
 ### From source (any distro)
 
 Requires Go 1.21+.
