@@ -1,6 +1,9 @@
 package tui
 
 import (
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
 )
 
@@ -27,6 +30,31 @@ func enrichSessions(sessions []domain.SessionSummary) {
 	for _, fn := range sessionEnrichers {
 		fn(sessions)
 	}
+}
+
+// LoadedObserver is called on the UI goroutine every time a fresh set of
+// sessions arrives. It must return quickly; work that touches the outside
+// world goes in the returned command.
+type LoadedObserver func(cfg config.Config, groups []domain.Group) tea.Cmd
+
+var loadedObservers []LoadedObserver
+
+// RegisterLoadedObserver adds an observer of session refreshes.
+func RegisterLoadedObserver(fn LoadedObserver) {
+	loadedObservers = append(loadedObservers, fn)
+}
+
+func runLoadedObservers(cfg config.Config, groups []domain.Group) tea.Cmd {
+	var cmds []tea.Cmd
+	for _, fn := range loadedObservers {
+		if cmd := fn(cfg, groups); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	if len(cmds) == 0 {
+		return nil
+	}
+	return tea.Batch(cmds...)
 }
 
 // CardLine is one "Label:  value" row of a describe card.

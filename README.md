@@ -55,6 +55,9 @@ way to resume any of them in a fresh terminal.
   a permission or an answer, `✓` finished its turn. The project list shows
   the most urgent status of its sessions and the status bar counts how many
   are waiting for you.
+- **Desktop notifications** — while claudio is open, a notification tells
+  you when a session starts waiting for your answer or finishes its turn.
+  Turn them off with `[notify] enabled = false`.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -178,6 +181,14 @@ name = "alacritty"
 bin = "claude"
 limit_5h = 220000000     # tokens, used for the rate-limit gauge fallback
 limit_7d = 1000000000
+```
+
+Notifications use `notify-send`. To disable them or use another notifier:
+
+```toml
+[notify]
+enabled = false
+# command = ["/usr/bin/my-notifier", "--flag"]   # title and body are appended
 ```
 
 Run `claudio init` to generate it with sensible defaults. The terminal autodetect
@@ -332,6 +343,19 @@ make try PR=12 LEVEL=2      # ... against a copy of your real data
 make try PR=12 LEVEL=3      # ... against real data and the real claude (backs up first)
 make try PR=some/branch     # a branch on origin, before its PR exists
 make try PR=local           # same, for the current working tree
+```
+
+To see session status and notifications without the real `claude`, keep
+`make try` open and, from a second terminal, simulate a running session in
+its sandbox:
+
+```bash
+make sim E=start      # a fake claude starts in initech-web
+make sim E=working    # ◐
+make sim E=waiting    # !  and a desktop notification
+make sim E=done       # ✓  and a desktop notification
+make sim E=stop
+make sim E=where      # where the sandbox of the last make try is
 ```
 
 `make try` stores the binary under `~/.cache/claudio/pr/<PR>/` and never

@@ -14,7 +14,21 @@ type Config struct {
 	Terminal TerminalConfig `toml:"terminal"`
 	Claude   ClaudeConfig   `toml:"claude"`
 	New      NewConfig      `toml:"new"`
+	Notify   NotifyConfig   `toml:"notify"`
 }
+
+// NotifyConfig controls desktop notifications about session status.
+type NotifyConfig struct {
+	// Enabled turns notifications on. Nil means "not set", which is on:
+	// a pointer so that an explicit `enabled = false` survives Load.
+	Enabled *bool `toml:"enabled,omitempty"`
+	// Command replaces notify-send. It is run without a shell, with the
+	// title and the body as its last two arguments.
+	Command []string `toml:"command,omitempty"`
+}
+
+// On reports whether notifications are enabled.
+func (n NotifyConfig) On() bool { return n.Enabled == nil || *n.Enabled }
 
 // NewConfig holds user-tunable defaults for the `:new` wizard. Today
 // only the default base directory is configurable; future templates

@@ -24,6 +24,18 @@ fi
   printf '  env=%s\n' "$(env | cut -d= -f1 | grep -E '^(CLAUDE|CLAUDIO|AWS_PROFILE$)' | sort | tr '\n' ' ')"
 } >> "$log"
 
+# Simulation mode (scripts/try-sim.sh): stay alive so claudio sees a running
+# session in this directory. A loop, not `exec sleep`: the process must
+# keep "claude" in its command line to be detected.
+if [ -n "${CLAUDIO_FAKE_HOLD:-}" ]; then
+  # The simulator stops this exact process; the shell that started it is
+  # not a reliable handle.
+  [ -n "${CLAUDIO_FAKE_PIDFILE:-}" ] && echo $$ > "$CLAUDIO_FAKE_PIDFILE"
+  n=0
+  while [ "$n" -lt "$CLAUDIO_FAKE_HOLD" ]; do sleep 1; n=$((n + 1)); done
+  exit 0
+fi
+
 if [ -t 0 ]; then
   echo "fake claude — no model is called."
   echo "cwd:  $PWD"
