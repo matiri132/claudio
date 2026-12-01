@@ -60,11 +60,28 @@ def main() -> int:
             time.sleep(0.3)
             for b in keys:
                 os.write(fd, bytes([b]))
-                time.sleep(0.15)
+                # Keep reading while typing so frames drawn in response to
+                # each key are captured and the pty buffer never fills.
+                end = time.monotonic() + 0.15
+                while time.monotonic() < end:
+                    if select.select([fd], [], [], 0.05)[0]:
+                        try:
+                            out += os.read(fd, 65536)
+                        except OSError:
+                            break
             sent = True
         done, status = os.waitpid(pid, os.WNOHANG)
         if done:
             code = os.waitstatus_to_exitcode(status)
+            # Drain what the process wrote between the last read and exit.
+            while select.select([fd], [], [], 0.2)[0]:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
             break
     else:
         os.kill(pid, 9)

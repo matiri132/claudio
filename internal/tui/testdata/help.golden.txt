@@ -1,0 +1,48 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
+│ Claude                                       ││ Cheatsheet                                                   ││ claudio                                      │
+│ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
+│ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
+│ Live:     0                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
+│ Sessions: 3                                  ││   <:q>         quit                                          │╰──────────────────────────────────────────────╯
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯                                                
+claudio  ▸  :help
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                                                            │
+│  Help                                                                                                                                                      │
+│                                                                                                                                                            │
+│  COMMANDS                                                                                                                                                  │
+│    :sessions        list project groups (default view)                                                                                                     │
+│    :trash           open trash bin                                                                                                                         │
+│    :roadmap         browse BACKLOG.md (flag with f, vote with +/-)                                                                                         │
+│    :rename <name>   rename project (or :rename "" to clear)                                                                                                │
+│    :move            move session under cursor to a new cwd (browser)                                                                                       │
+│    :move-to <cwd>   inline form of :move — skips the browser                                                                                               │
+│    :consolidate                                                                                                                                            │
+│  <cwd>              merge cursor project into <cwd> (parent dir typical)                                                                                   │
+│    :new             from :sessions → ask [s]ession/[p]roject; inside a project → new session                                                               │
+│    :delete          delete session under cursor (with confirm)                                                                                             │
+│    :group create N  create user-group                                                                                                                      │
+│    :group add N     add cursor project to group (Tab completes)                                                                                            │
+│    :group rm N      remove cursor project from group                                                                                                       │
+│    :group delete N  delete user-group (with confirm)                                                                                                       │
+│    :starred         hide / show the ★ Starred panel                                                                                                        │
+│    :q / :quit       exit claudio                                                                                                                           │
+│                                                                                                                                                            │
+│  KEYS                                                                                                                                                      │
+│    ↵ / l            open / drill in / toggle user-group                                                                                                    │
+│    esc / h          back / cancel                                                                                                                          │
+│    ↑↓ / jk          navigate                                                                                                                               │
+│    d                describe selected                                                                                                                      │
+│    s                star / unstar session (detail view)                                                                                                    │
+│    1..9             resume Nth starred session (any listing view)                                                                                          │
+│    Shift+1..9       unstar Nth starred session (US layout)                                                                                                 │
+│    c                create folder (in :move browser)                                                                                                       │
+│    r                refresh                                                                                                                                │
+│    :                command mode                                                                                                                           │
+│    Tab              autocomplete in command mode                                                                                                           │
+│    ?                this help                                                                                                                              │
+│    Ctrl+C           quit (safety)                                                                                                                          │
+│                                                                                                                                                            │
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+2 groups • 3 sessions • 0 live
+[? / esc / h] close

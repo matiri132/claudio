@@ -301,10 +301,12 @@ func (a *App) cmdConsolidate(line string) tea.Cmd {
 }
 
 // cmdNew accepts an optional inline name after the verb. Forms:
-//   :new
-//   :new my project
-//   :n
-//   :n my project
+//
+//	:new
+//	:new my project
+//	:n
+//	:n my project
+//
 // Multi-word names are preserved verbatim (no Fields() splitting).
 func (a *App) cmdNew(line string) tea.Cmd {
 	parts := strings.SplitN(line, " ", 2)
