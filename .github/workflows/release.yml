@@ -37,8 +37,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          tag="${{ github.ref_name }}"
           flags=""
-          case "${{ github.ref_name }}" in *-rc.*) flags="--prerelease" ;; esac
-          gh release create "${{ github.ref_name }}" $flags --generate-notes \
+          case "$tag" in *-rc.*) flags="--prerelease" ;; esac
+          # The release may already exist: created by hand in the GitHub UI
+          # (which is also what pushes the tag), or by an earlier run that
+          # failed half way. Create it only when missing, then upload the
+          # files either way, replacing any left from a previous attempt.
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" $flags --generate-notes --verify-tag
+          fi
+          gh release upload "$tag" --clobber \
             dist/claudio-linux-amd64 dist/claudio-linux-arm64 \
             dist/*.deb dist/*.rpm dist/SHA256SUMS
