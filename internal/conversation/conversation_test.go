@@ -284,6 +284,9 @@ func TestLoadFiltersGeneratedUserText(t *testing.T) {
 		`{"type":"user","message":{"role":"user","content":"<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>"}}`,
 		`{"type":"user","message":{"role":"user","content":"<local-command-stdout>Set model to opus</local-command-stdout>"}}`,
 		`{"type":"user","message":{"role":"user","content":"<system-reminder>internal note</system-reminder>"}}`,
+		`{"type":"user","message":{"role":"user","content":"<bash-input>git status</bash-input>"}}`,
+		`{"type":"user","message":{"role":"user","content":"<bash-stdout>On branch main</bash-stdout><bash-stderr></bash-stderr>"}}`,
+		`{"type":"user","message":{"role":"user","content":"<task-notification><task-id>x</task-id></task-notification>"}}`,
 		`{"type":"user","message":{"role":"user","content":"a real question about <command-name> tags"}}`,
 	}
 	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
@@ -293,13 +296,16 @@ func TestLoadFiltersGeneratedUserText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 2 {
-		t.Fatalf("items = %+v, want the slash command notice and the real question", items)
+	if len(items) != 3 {
+		t.Fatalf("items = %+v, want the slash command, the shell command and the real question", items)
+	}
+	if items[1].Kind != KindNotice || items[1].Text != "ran ! git status" {
+		t.Errorf("shell command item = %+v", items[1])
 	}
 	if items[0].Kind != KindNotice || items[0].Text != "ran /model" {
 		t.Errorf("slash command item = %+v", items[0])
 	}
-	if items[1].Kind != KindUser || !strings.Contains(items[1].Text, "a real question") {
-		t.Errorf("typed text item = %+v", items[1])
+	if items[2].Kind != KindUser || !strings.Contains(items[2].Text, "a real question") {
+		t.Errorf("typed text item = %+v", items[2])
 	}
 }

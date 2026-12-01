@@ -83,6 +83,11 @@ func Load(path string) ([]Item, error) {
 						items = append(items, Item{Kind: KindNotice, Time: e.Timestamp, Text: "ran " + name})
 						continue
 					}
+					// A shell command the user ran with the ! prefix.
+					if cmd, ok := between(text, "<bash-input>", "</bash-input>"); ok {
+						items = append(items, Item{Kind: KindNotice, Time: e.Timestamp, Text: "ran ! " + oneLine(cmd)})
+						continue
+					}
 					if e.IsMeta || isPlumbing(text) {
 						continue
 					}
@@ -198,10 +203,27 @@ func slashCommand(text string) (string, bool) {
 	return name, true
 }
 
+// between returns what text holds between a leading open tag and its
+// closing tag.
+func between(text, open, closeTag string) (string, bool) {
+	if !strings.HasPrefix(text, open) {
+		return "", false
+	}
+	rest := text[len(open):]
+	j := strings.Index(rest, closeTag)
+	if j < 0 {
+		return "", false
+	}
+	return strings.TrimSpace(rest[:j]), true
+}
+
 // isPlumbing reports whether a user text is entirely a block Claude Code
 // generated: local command output and caveats, system reminders.
 func isPlumbing(text string) bool {
-	for _, p := range []string{"<local-command-", "<system-reminder>", "<command-message>", "<command-args>"} {
+	for _, p := range []string{
+		"<local-command-", "<system-reminder>", "<command-message>", "<command-args>",
+		"<bash-stdout>", "<bash-stderr>", "<task-notification>", "<artifact-content-",
+	} {
 		if strings.HasPrefix(text, p) {
 			return true
 		}
