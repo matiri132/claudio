@@ -1,0 +1,44 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
+│ Claude                                       ││ Cheatsheet                                                   ││ claudio                                      │
+│ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
+│ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
+│ Live:     0                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
+│ Sessions: 3                                  ││   <:q>         quit                                          ││                                              │
+│ Today:    0 tok                              ││                                                              ││                                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
+claudio  ▸  :artifacts  ▸  ACME-118 ACME-121 nightly ETL retries
+  3 of 3 files  •  all files
+
+▸ ✗ MultiEdit    README.md                                                                                                                                   3d
+  ✗ Edit         etl/nightly.py                                                                                                                              3d
+  ✗ Write        etl/retry.py                                                                                                                                3d
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+2 groups • 3 sessions • 0 live
+[↵] open • [e] edit in $EDITOR • [f] documents/all • [r] reload • [↑↓/jk] nav • [esc] back
