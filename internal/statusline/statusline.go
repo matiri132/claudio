@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/matiri132/claudio/internal/claudesettings"
 	"github.com/matiri132/claudio/internal/pathutil"
 )
 
@@ -76,13 +77,6 @@ func backupPath() string {
 	return filepath.Join(pathutil.ConfigDir(), "statusline-backup.json")
 }
 
-func settingsPath() string {
-	if v := os.Getenv("CLAUDE_SETTINGS"); v != "" {
-		return v
-	}
-	return filepath.Join(pathutil.ClaudeDir(), "settings.json")
-}
-
 // Install writes the claudio statusline script and rewires
 // ~/.claude/settings.json to point at it. The previous statusLine value
 // (if any) is saved to statusline-backup.json so Uninstall can restore it.
@@ -95,22 +89,9 @@ func Install() error {
 		return fmt.Errorf("write script: %w", err)
 	}
 
-	sp := settingsPath()
-	settingsBytes, err := os.ReadFile(sp)
+	settings, err := claudesettings.Load()
 	if err != nil {
-		if os.IsNotExist(err) {
-			settingsBytes = []byte("{}")
-		} else {
-			return fmt.Errorf("read %s: %w", sp, err)
-		}
-	}
-
-	var settings map[string]any
-	if err := json.Unmarshal(settingsBytes, &settings); err != nil {
-		return fmt.Errorf("parse %s: %w", sp, err)
-	}
-	if settings == nil {
-		settings = map[string]any{}
+		return err
 	}
 
 	if existing, ok := settings["statusLine"]; ok {
@@ -130,14 +111,7 @@ func Install() error {
 		"command": p,
 	}
 
-	out, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(sp), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(sp, out, 0o644)
+	return claudesettings.Save(settings)
 }
 
 // Uninstall removes the claudio statusLine from settings.json. If a backup of
@@ -145,14 +119,12 @@ func Install() error {
 // statusLine key is deleted entirely. The script file is left on disk
 // (harmless and avoids cycling permissions if the user reinstalls).
 func Uninstall() error {
-	sp := settingsPath()
-	settingsBytes, err := os.ReadFile(sp)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", sp, err)
+	if _, err := os.Stat(claudesettings.Path()); err != nil {
+		return fmt.Errorf("read %s: %w", claudesettings.Path(), err)
 	}
-	var settings map[string]any
-	if err := json.Unmarshal(settingsBytes, &settings); err != nil {
-		return fmt.Errorf("parse %s: %w", sp, err)
+	settings, err := claudesettings.Load()
+	if err != nil {
+		return err
 	}
 
 	if backupBytes, err := os.ReadFile(backupPath()); err == nil {
@@ -164,23 +136,14 @@ func Uninstall() error {
 		delete(settings, "statusLine")
 	}
 
-	out, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(sp, out, 0o644)
+	return claudesettings.Save(settings)
 }
 
 // IsInstalled reports whether the current settings.json points the
 // statusLine at our script.
 func IsInstalled() bool {
-	sp := settingsPath()
-	settingsBytes, err := os.ReadFile(sp)
+	settings, err := claudesettings.Load()
 	if err != nil {
-		return false
-	}
-	var settings map[string]any
-	if err := json.Unmarshal(settingsBytes, &settings); err != nil {
 		return false
 	}
 	return pointsToCtui(settings["statusLine"])

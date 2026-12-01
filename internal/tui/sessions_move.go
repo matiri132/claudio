@@ -290,7 +290,7 @@ func (v *SessionsView) renderConfirmMoveCard() string {
 	newEncoded := mover.EncodeCwd(dest)
 	rows := []string{
 		cardWarn.Render("Confirm move"),
-		labelLine("Session:", s.Title),
+		labelLine("Session:", displayTitle(*s)),
 		labelLine("Source cwd:", pathutil.Display(s.Cwd)),
 		labelLine("Destination:", pathutil.Display(dest)),
 		labelLine("Transcript:", pathutil.Display(s.FilePath)),

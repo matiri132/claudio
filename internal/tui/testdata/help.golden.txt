@@ -26,6 +26,7 @@ claudio  ▸  :help
 │    :group rm N      remove cursor project from group                                                                                                       │
 │    :group delete N  delete user-group (with confirm)                                                                                                       │
 │    :starred         hide / show the ★ Starred panel                                                                                                        │
+│    :help            this help (same as ?)                                                                                                                  │
 │    :q / :quit       exit claudio                                                                                                                           │
 │                                                                                                                                                            │
 │  KEYS                                                                                                                                                      │

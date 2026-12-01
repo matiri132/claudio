@@ -340,12 +340,7 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				return v, nil
 			}
 		case "?":
-			if v.mode == modeHelp {
-				v.mode = v.helpReturnTo
-			} else {
-				v.helpReturnTo = v.mode
-				v.mode = modeHelp
-			}
+			v.ToggleHelp()
 			return v, nil
 		case "s":
 			if v.mode == modeDetail || v.mode == modeDescribeSession {
@@ -812,6 +807,7 @@ func loadSessionsCmd(owner map[string]string) tea.Cmd {
 				sessions[i].ContextPct = &pct
 			}
 		}
+		enrichSessions(sessions)
 		groups := domain.BuildGroups(sessions, pathutil.Home(), owner)
 		return sessionsLoadedMsg{groups: groups}
 	}

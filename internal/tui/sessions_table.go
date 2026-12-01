@@ -308,10 +308,7 @@ func detailColumns(termWidth int) []table.Column {
 func detailRows(ss []domain.SessionSummary) []table.Row {
 	rows := make([]table.Row, 0, len(ss))
 	for _, s := range ss {
-		marker := idleGlyph
-		if s.Live {
-			marker = liveGlyph
-		}
+		marker := sessionMarker(s)
 		ctx := "—"
 		if s.ContextPct != nil {
 			ctx = fmt.Sprintf("%.0f%%", *s.ContextPct)
@@ -320,7 +317,7 @@ func detailRows(ss []domain.SessionSummary) []table.Row {
 			marker,
 			truncate(pathutil.FriendlyName(s.DisplayPath()), 17),
 			truncate(pathutil.Display(s.DisplayPath()), 27),
-			truncate(s.Title, 31),
+			truncate(displayTitle(s), 31),
 			truncate(shortModel(s.Model), 15),
 			ctx,
 			fmt.Sprintf("%d", s.Turns),

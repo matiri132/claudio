@@ -123,7 +123,7 @@ func formatStarredRow(num int, s domain.SessionSummary, inner int) string {
 		marker = liveGlyph
 	}
 
-	title := s.Title
+	title := displayTitle(s)
 	if title == "" {
 		title = "(untitled)"
 	}
@@ -187,9 +187,9 @@ func (v *SessionsView) toggleStarOnCursor() tea.Cmd {
 		return nil
 	}
 	if wasStarred {
-		v.Info("unstarred " + truncate(s.Title, 40))
+		v.Info("unstarred " + truncate(displayTitle(*s), 40))
 	} else {
-		v.Info("starred " + truncate(s.Title, 40))
+		v.Info("starred " + truncate(displayTitle(*s), 40))
 	}
 	v.refreshStarred()
 	v.rebuildTable()
@@ -245,7 +245,7 @@ func (v *SessionsView) unstarStarredAt(idx int) tea.Cmd {
 		v.Error("unstar failed: " + err.Error())
 		return nil
 	}
-	v.Info("unstarred " + truncate(s.Title, 40))
+	v.Info("unstarred " + truncate(displayTitle(s), 40))
 	v.refreshStarred()
 	v.rebuildTable()
 	return nil
