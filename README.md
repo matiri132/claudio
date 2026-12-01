@@ -50,6 +50,11 @@ way to resume any of them in a fresh terminal.
   `claudio init`) lets claudio read the same `rate_limits.{five_hour,seven_day}` and
   per-session `context_window.used_percentage` numbers your Claude statusline
   shows. Pro/Max subscriptions only — on API-key plans the fields are absent.
+- **Session status** — with `claudio hooks install` (run by `claudio init`)
+  each running session reports what it is doing: `◐` working, `!` waiting for
+  a permission or an answer, `✓` finished its turn. The project list shows
+  the most urgent status of its sessions and the status bar counts how many
+  are waiting for you.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -209,6 +214,22 @@ points `statusLine.command` in `~/.claude/settings.json` at it. The script:
 
 `claudio statusline uninstall` restores the previous `statusLine` value (saved
 to `~/.config/claudio/statusline-backup.json` during install).
+
+### Status hooks
+
+`claudio init` (or `claudio hooks install`) writes
+`~/.local/share/claudio/status-hook.sh` and registers it in
+`~/.claude/settings.json` for six Claude Code hook events: `SessionStart`,
+`UserPromptSubmit`, `PostToolUse`, `Notification`, `Stop` and `SessionEnd`.
+The script writes one word per session to `~/.cache/claudio/status/<id>`;
+it prints nothing and always exits 0, so it cannot block or slow a session
+in any visible way. Only claudio's own entries are added and removed: hooks
+you already have, on those events or others, are left as they are.
+
+Sessions started before the hooks were installed report nothing until they
+are restarted. A session whose process is gone never shows a status, even
+if its last word was "working". `claudio hooks status` shows what is
+installed; `claudio hooks uninstall` removes it.
 
 ## Architecture
 

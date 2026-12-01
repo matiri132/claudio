@@ -345,10 +345,7 @@ func (v *SessionsView) groupRows() []table.Row {
 			if dr.indent {
 				indent = "  "
 			}
-			marker := " "
-			if g.LiveSessions > 0 {
-				marker = liveGlyph
-			}
+			marker := groupMarker(*g)
 			sessions := fmt.Sprintf("%d", len(g.Sessions))
 			if g.LiveSessions > 0 {
 				sessions = fmt.Sprintf("%d/%d", g.LiveSessions, len(g.Sessions))

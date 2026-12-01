@@ -120,7 +120,7 @@ func formatStarredRow(num int, s domain.SessionSummary, inner int) string {
 
 	marker := " "
 	if s.Live {
-		marker = liveGlyph
+		marker = sessionMarker(s)
 	}
 
 	title := displayTitle(s)

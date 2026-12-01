@@ -21,6 +21,7 @@
     "LivePID": 0,
     "SizeBytes": 7541,
     "Status": "",
+    "StatusSince": "0001-01-01T00:00:00Z",
     "CustomTitle": "",
     "Tickets": null,
     "ContextPct": null
@@ -47,6 +48,7 @@
     "LivePID": 0,
     "SizeBytes": 809,
     "Status": "",
+    "StatusSince": "0001-01-01T00:00:00Z",
     "CustomTitle": "",
     "Tickets": null,
     "ContextPct": null
@@ -73,6 +75,7 @@
     "LivePID": 0,
     "SizeBytes": 1765,
     "Status": "",
+    "StatusSince": "0001-01-01T00:00:00Z",
     "CustomTitle": "",
     "Tickets": null,
     "ContextPct": null
