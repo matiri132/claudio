@@ -67,6 +67,24 @@ var sessionMarker = func(s domain.SessionSummary) string {
 	return idleGlyph
 }
 
+// groupMarker is the glyph of a project row in the project list. Like
+// sessionMarker it must return plain text, one cell wide.
+var groupMarker = func(g domain.Group) string {
+	if g.LiveSessions > 0 {
+		return liveGlyph
+	}
+	return " "
+}
+
+// statusBarParts add " • <text>" segments to the status bar of the list
+// views. A part that returns "" is skipped.
+var statusBarParts []func(groups []domain.Group) string
+
+// RegisterStatusBarPart adds a segment to the status bar.
+func RegisterStatusBarPart(fn func(groups []domain.Group) string) {
+	statusBarParts = append(statusBarParts, fn)
+}
+
 // displayTitle is the title shown for a session everywhere in the UI: the
 // user's own title when there is one, otherwise the one Claude generated.
 func displayTitle(s domain.SessionSummary) string {

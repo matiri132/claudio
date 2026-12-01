@@ -54,6 +54,18 @@ grep -q "statusline.sh" "$SBX/home/.claude/settings.json" 2>/dev/null \
   && pass "init wires the statusline in the sandbox settings.json" \
   || bad "init did not wire the statusline"
 
+# Status hooks: init registers them, and the installed script turns a hook
+# payload into the one-word status file claudio reads.
+grep -q "status-hook.sh' Stop" "$SBX/home/.claude/settings.json" 2>/dev/null \
+  && pass "init wires the status hooks in the sandbox settings.json" \
+  || bad "init did not wire the status hooks"
+out="$(run hooks status 2>&1)"
+case "$out" in installed:*SessionEnd*) pass "hooks status reports installed" ;; *) bad "hooks status" "$out" ;; esac
+hook="$SBX/home/.local/share/claudio/status-hook.sh"
+printf '{"session_id":"smoke-session","hook_event_name":"Stop"}' | sandbox_run "$SBX" sh "$hook" Stop
+[ "$(cat "$SBX/home/.cache/claudio/status/smoke-session" 2>/dev/null)" = "done" ] \
+  && pass "status hook records a finished turn" || bad "status hook did not write the status file"
+
 out="$(run statusline status 2>&1)"
 case "$out" in installed:*) pass "statusline status reports installed" ;; *) bad "statusline status" "$out" ;; esac
 

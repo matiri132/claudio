@@ -34,6 +34,9 @@ type SessionSummary struct {
 	// not installed, or the session never ran with them).
 	Status string
 
+	// StatusSince is when the session entered Status. Zero when Status is "".
+	StatusSince time.Time
+
 	// CustomTitle is the title the user gave the session (with /rename, a
 	// title hook or claudio's :title). Empty when there is none; Title then
 	// holds the one Claude generated.

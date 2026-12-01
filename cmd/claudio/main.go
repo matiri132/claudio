@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/metadata"
+	"github.com/matiri132/claudio/internal/status"
 	"github.com/matiri132/claudio/internal/statusline"
 	"github.com/matiri132/claudio/internal/terminal"
 	"github.com/matiri132/claudio/internal/tui"
@@ -61,6 +63,16 @@ func main() {
 			}
 			if err := runStatusline(sub); err != nil {
 				fmt.Fprintln(os.Stderr, "claudio statusline:", err)
+				os.Exit(1)
+			}
+			return
+		case "hooks":
+			sub := ""
+			if len(os.Args) > 2 {
+				sub = os.Args[2]
+			}
+			if err := runHooks(sub); err != nil {
+				fmt.Fprintln(os.Stderr, "claudio hooks:", err)
 				os.Exit(1)
 			}
 			return
@@ -143,6 +155,17 @@ func runInit() error {
 			fmt.Println("real rate-limit % will appear in the banner once claude renders its statusline next.")
 		}
 	}
+
+	// Status hooks: same idempotent treatment. They only add claudio's own
+	// entries; hooks the user already has are left as they are.
+	if _, missing := status.Installed(); len(missing) == 0 {
+		fmt.Println("status hooks already wired (claudio)")
+	} else if err := status.Install(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: status hooks install skipped: %v\n", err)
+		fmt.Fprintln(os.Stderr, "         run `claudio hooks install` later to see working / waiting / done per session.")
+	} else {
+		fmt.Printf("wired status hooks at %s\n", status.ScriptPath())
+	}
 	return nil
 }
 
@@ -167,6 +190,42 @@ func runRun(args []string) error {
 		return nil
 	}
 	return plan.Exec()
+}
+
+// runHooks manages the session-status hooks in Claude's settings.
+func runHooks(sub string) error {
+	switch sub {
+	case "install":
+		if err := status.Install(); err != nil {
+			return err
+		}
+		fmt.Printf("installed status hooks (%s)\n", strings.Join(status.Events, ", "))
+		fmt.Printf("script: %s\n", status.ScriptPath())
+		fmt.Println("sessions started from now on report working / waiting / done to claudio.")
+		return nil
+	case "uninstall":
+		if err := status.Uninstall(); err != nil {
+			return err
+		}
+		fmt.Println("removed claudio's status hooks from Claude's settings (other hooks untouched).")
+		return nil
+	case "status", "":
+		present, missing := status.Installed()
+		switch {
+		case len(missing) == 0:
+			fmt.Printf("installed: %s\n", strings.Join(present, ", "))
+		case len(present) == 0:
+			fmt.Println("not installed. run `claudio hooks install` to see working / waiting / done per session.")
+		default:
+			fmt.Printf("partially installed: %s\nmissing: %s\nrun `claudio hooks install` to repair.\n",
+				strings.Join(present, ", "), strings.Join(missing, ", "))
+		}
+		states := status.ReadAll()
+		fmt.Printf("sessions reporting: %d (%s)\n", len(states), status.Dir())
+		return nil
+	default:
+		return fmt.Errorf("unknown subcommand %q; use install / uninstall / status", sub)
+	}
 }
 
 func runStatusline(sub string) error {
@@ -217,6 +276,9 @@ Usage:
   claudio statusline install  wire claudio's statusline into Claude (real rate-limit %)
   claudio statusline uninstall  restore the previous statusline
   claudio statusline status   show install state + last cached data
+  claudio hooks install       report working / waiting / done per session (adds hooks to Claude's settings)
+  claudio hooks uninstall     remove those hooks
+  claudio hooks status        show install state and how many sessions are reporting
   claudio run --cwd <dir> [--session <id> | --new-session <uuid>] [--name <n>] [--prompt <p>] [--dry-run]
                               start claude for a session (used by the terminal claudio opens);
                               --dry-run prints the invocation instead of running it

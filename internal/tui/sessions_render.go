@@ -309,6 +309,11 @@ func (v *SessionsView) renderStatusBar() string {
 	default:
 		text = fmt.Sprintf("%d groups • %d sessions • %d live",
 			len(v.groups), countSessions(v.groups), countLive(v.groups))
+		for _, fn := range statusBarParts {
+			if part := fn(v.groups); part != "" {
+				text += " • " + part
+			}
+		}
 	}
 	base := lipgloss.NewStyle().Faint(true).Render(text)
 	// When the user has hidden the starred panel but starred sessions
