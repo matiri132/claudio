@@ -70,6 +70,9 @@ way to resume any of them in a fresh terminal.
   conversation without opening it: what you typed, Claude's replies, each
   tool call with the first lines of its result. `/` searches what was said,
   `t` expands Claude's reasoning. Read-only; to answer, resume the session.
+- **Saved commands** — `:cmd` lists shell commands you saved, global or per
+  project, and runs the chosen one in a new terminal in the project's
+  directory. They live in `~/.config/claudio/commands.toml`.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -158,6 +161,8 @@ verbatim.
 | `:rename ""` | Clear the override and revert to the auto-detected name |
 | `:artifacts`, `:art` | Files Claude wrote or edited in the cursor's session (also `a`) |
 | `:view`, `:v` | Read the conversation of the cursor's session (also `v`) |
+| `:cmd` | Saved commands for the cursor's project; Enter runs one, `e` edits the file |
+| `:cmd add [-g] <name> :: <command>` | Save a command for this project (`-g`: global) |
 | `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
@@ -227,6 +232,22 @@ groups = ["Clientes Craftech"]
 
 claudio rewrites this file on every metadata change. Hand-editing works but only
 fields documented above are read.
+
+### `~/.config/claudio/commands.toml`
+
+```toml
+[[command]]
+name = "sso login"
+run = "aws sso login --profile $AWS_PROFILE"
+
+[[command]]
+name = "plan"
+run = "terraform plan"
+project = "/home/foo/git/acme-infra"   # offered there and below
+```
+
+Commands run through your login shell in a new terminal, with claudio's
+environment. Refer to secrets by variable name; never write them here.
 
 ### Statusline hook
 

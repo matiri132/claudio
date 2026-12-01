@@ -51,7 +51,17 @@ func Spawn(cfg config.Config, o launch.Options) error {
 	logPath := LogPath()
 	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
 
-	script := buildScript(self, o, logPath)
+	return RunScript(cfg, buildScript(self, o, logPath))
+}
+
+// RunScript opens a new terminal window that executes script with the
+// user's configured terminal emulator, detached from claudio so closing
+// claudio does not kill it.
+//
+// The window inherits claudio's environment without the variables Claude
+// Code sets for its own child processes: a terminal opened from a claudio
+// that runs inside a Claude session must not look like part of it.
+func RunScript(cfg config.Config, script string) error {
 	argv, err := resolveArgv(cfg, script)
 	if err != nil {
 		return err
@@ -64,6 +74,7 @@ func Spawn(cfg config.Config, o launch.Options) error {
 	c.Stdin = nil
 	c.Stdout = nil
 	c.Stderr = nil
+	c.Env, _ = launch.CleanEnv(os.Environ())
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := c.Start(); err != nil {
 		return err
