@@ -8,6 +8,140 @@ once tagged releases start. Until then everything lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-01
+
+Features brought over from betools, a per-pull-request validation method
+and packages for Debian and Fedora. Everything below, including the
+entries that predate this release and were never tagged, ships in 2.0.0.
+
+### Added
+
+- `make try PR=<n> [LEVEL=1|2|3]` runs the binary of a pull request without
+  replacing the installed one. Level 1 uses fictional fixtures, level 2 a
+  copy of the real data, level 3 the real data with a backup and a diff on
+  exit.
+- `make smoke` runs binary-level checks in a throwaway `HOME`, including
+  starting and quitting the TUI in a pseudo-terminal.
+- CI on every pull request: build, vet, tests with the race detector, the
+  smoke test and the binary uploaded as an artifact.
+
+- `:help` opens the help card from command mode, same as `?`.
+
+- `claudio run`: the command the terminal emulator executes for every
+  session claudio opens. It builds the `claude` invocation inside the
+  terminal and replaces itself with it. `--dry-run` prints the binary,
+  directory, arguments and the names of the environment variables it would
+  drop, without starting anything.
+
+- Session status. Each running session shows what it is doing in the first
+  column: `◐` working, `!` waiting for a permission or an answer, `✓`
+  finished its turn. A project shows the most urgent status of its
+  sessions, the status bar counts the sessions waiting for you, and the
+  describe card has an `Activity` row.
+- `claudio hooks install | uninstall | status` manage the Claude Code hooks
+  that feed it. `claudio init` installs them. Only claudio's entries are
+  touched; existing hooks are preserved.
+
+- Desktop notifications, while claudio is open, when a session starts
+  waiting for a permission or an answer and when it finishes its turn.
+  They need the status hooks (`claudio hooks install`) and `notify-send`.
+  `[notify] enabled = false` turns them off; `[notify] command = [...]`
+  uses another notifier.
+
+- Session titles of your own. A title set with `/rename` in Claude is now
+  shown instead of the generated one, in the list, the starred panel and
+  the describe card.
+- Tickets. The leading issue keys of a title (`ACME-118 ACME-121 nightly
+  ETL retries`) are the session's tickets, listed in the describe card.
+- `:title <text>` sets the title of the session under the cursor and
+  writes it to the transcript like `/rename`, so `claude --resume` shows
+  it. On a running session the title shows in claudio at once and is
+  written when the session ends.
+- Titles in `~/.claude/tab-titles/<session id>`, the file kept by title
+  hooks and other tools, are read and take precedence.
+
+- `Today:` row in the banner: tokens of every assistant message written
+  today, across all sessions and their subagents.
+
+- `:artifacts` (key `a`): the files Claude created or edited in the
+  session under the cursor, most recent first, with the tool used, how
+  many times each was touched and a mark on the ones that no longer exist.
+  Enter opens a file with the default application, `e` in `$EDITOR`, `f`
+  switches between documents and every file.
+
+- `:view` (key `v`): read a session's conversation inside claudio, without
+  opening it. Shows prompts, replies and each tool call with the first
+  lines of its result; text Claude Code generated on the user's behalf
+  (command wrappers, caveats, reminders) is left out. `/` searches what was
+  said, `n` / `N` move between matches, `t` expands the reasoning.
+
+- Saved commands. `:cmd` lists the shell commands saved for the project
+  under the cursor plus the global ones, and Enter runs one in a new
+  terminal in that directory. `:cmd add [-g] <name> :: <command>` saves
+  one; `e` opens `~/.config/claudio/commands.toml` in `$EDITOR`.
+
+- `:handoff <focus>`: continue one part of a session's work in a new
+  session. The session under the cursor is asked, headlessly and without
+  modifying its transcript, for a note with only the context that part
+  needs. The note is saved in `~/.claude/handoffs/<new session id>.md` and
+  a new session opens in the same directory with it as first message,
+  titled with the source session's tickets and a short summary.
+
+- `[claude] remote_control = true` starts every session claudio opens with
+  Remote Control enabled (`claude --remote-control`), named after the
+  session title when it has one. Off by default.
+
+- `.deb` and `.rpm` packages and static binaries for linux/amd64 and
+  linux/arm64, published with each release together with `SHA256SUMS`.
+- `make package` builds them locally; `scripts/package-test.sh` installs
+  them in Debian and Fedora containers and checks the result.
+
+- Window labels. The terminal window of every session opened from claudio
+  is titled with the project, the session title and a short marker:
+  `acme-api · ACME-118 nightly ETL retries [1a2b3c4d]`. Claude Code's own
+  title is turned off for those sessions so the label stays.
+  `[terminal] set_title = false` disables it.
+
+### Changed
+
+- `claudio version` reports the version injected at build time
+  (`git describe`) instead of a hard-coded `0.1.0`.
+
+- New sessions started from `:new` get their id up front
+  (`claude --session-id <uuid>`).
+
+- The three banner boxes share one height, so their bottom borders line up.
+
+- Enter on a session that is already running focuses its window instead of
+  refusing with a warning. Supported on i3 and sway (also switches
+  workspace), Hyprland, and any X11 window manager with `xdotool`.
+
+### Fixed
+
+- Enter and `d` now work right after claudio starts. The table cursor was
+  left unset until the first arrow / `j` / `k` press, so the first Enter on
+  a fresh start was silently ignored.
+
+- Sessions launched from a claudio that was itself started inside a Claude
+  Code session (a shell opened from one, a hook, an agent) no longer inherit
+  `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION` and related variables. With
+  them, the new session considered itself a child session and did not save
+  its transcript.
+- The launch script no longer breaks when the working directory contains a
+  single quote or spaces.
+
+- Token totals counted a message once per content block. Claude Code
+  writes one transcript line per block and repeats the message's usage on
+  each, so a reply with reasoning, text and two tool calls was counted
+  four times. Totals are now taken once per message id.
+- `TURNS` counted tool results and interruption markers as turns. It now
+  counts what was typed.
+
+- The AUR package now reports its version in `claudio version` instead of
+  an unstamped build.
+
+#### Earlier unreleased changes
+
 ### Changed
 
 - **`:new` is now level-aware.** The disambiguation step (`[s]`ession
