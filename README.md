@@ -77,6 +77,12 @@ way to resume any of them in a fresh terminal.
   in a new session. The source session writes a note with only the context
   that part needs; the new session starts in the same directory with the
   note as its first message. Notes are kept in `~/.claude/handoffs/`.
+- **Window labels and focus** — every session claudio opens gets a window
+  title with the project, the session title and its tickets
+  (`acme-api · ACME-118 nightly ETL retries [1a2b3c4d]`). Enter on a
+  session that is already running takes you to that window instead of
+  refusing. Focus works on i3, sway, Hyprland and, through `xdotool`, any
+  X11 window manager.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -113,6 +119,20 @@ yay -S claudio-git
 ```
 
 This builds from the latest commit on `main`. `pacman -Rs claudio-git` to remove.
+
+### Debian / Ubuntu and Fedora / RHEL
+
+Download the package for your architecture from the
+[latest release](https://github.com/matiri132/claudio/releases/latest):
+
+```bash
+sudo apt install ./claudio_<version>_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./claudio-<version>-1.x86_64.rpm   # Fedora, RHEL
+claudio init
+```
+
+A static binary (`claudio-linux-amd64`, `claudio-linux-arm64`) is published
+with each release for other distributions; `SHA256SUMS` lists the checksums.
 
 ### From source (any distro)
 
@@ -201,6 +221,7 @@ verbatim.
 [terminal]
 name = "alacritty"
 # command = "alacritty -e bash -c {cmd}"   # optional override
+# set_title = false                         # do not label session windows
 
 [claude]
 bin = "claude"
@@ -358,9 +379,13 @@ installed; `claudio hooks uninstall` removes it.
 - **`jq` is required by the statusline script.** Most modern Linux distros
   have it; the script fails silently if it's missing (Claude's statusline
   just won't render).
-- **Live sessions are refused for resume / delete / move.** Two `claude`
-  processes writing the same JSONL would corrupt the transcript. If you need
-  to act on a session, close it in Claude first.
+- **Live sessions are never resumed, deleted or moved.** Two `claude`
+  processes writing the same JSONL would corrupt the transcript. Enter on a
+  live session focuses its window; to delete or move it, close it first.
+- **Focusing needs a session opened from claudio.** The window is found by
+  a marker in its title. A session started by hand, a desktop without a
+  supported tool (GNOME on Wayland), or `set_title = false` fall back to a
+  message saying the session is running.
 - **Project path encoding is lossy.** A directory like
   `~/git/yalo/client-context-yalo` (literal hyphens) encodes to the same
   string format as a slash-separated path. claudio reads the real `cwd` from

@@ -1,0 +1,44 @@
+name: release
+
+# Runs when a version tag is pushed: v2.0.0-rc.1 is published as a
+# pre-release, v2.0.0 as a release. See docs/RELEASING.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: |
+          go vet ./...
+          go test -race ./...
+
+      - name: Build binaries and packages
+        run: make package VERSION=${{ github.ref_name }}
+
+      - name: Smoke the amd64 binary
+        run: scripts/smoke.sh dist/claudio-linux-amd64
+
+      - name: Install the packages in clean containers
+        run: scripts/package-test.sh
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=""
+          case "${{ github.ref_name }}" in *-rc.*) flags="--prerelease" ;; esac
+          gh release create "${{ github.ref_name }}" $flags --generate-notes \
+            dist/claudio-linux-amd64 dist/claudio-linux-arm64 \
+            dist/*.deb dist/*.rpm dist/SHA256SUMS

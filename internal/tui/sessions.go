@@ -647,15 +647,16 @@ func (v *SessionsView) spawnSelected() tea.Cmd {
 		return nil
 	}
 	if s.Live {
-		v.Warn(fmt.Sprintf("session is live (pid %d) — refusing to resume to avoid corrupting transcript", s.LivePID))
-		return nil
+		// A second claude on the same transcript would corrupt it. Take
+		// the user to the window where it is already running instead.
+		return focusSessionCmd(*s)
 	}
 	cwd := s.Cwd
 	if cwd == "" {
 		cwd = s.ProjectDecoded
 	}
 	v.refreshing = true
-	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID), spinnerTickCmd())
+	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID, v.windowTitle(*s)), spinnerTickCmd())
 }
 
 func (v *SessionsView) handleYes() tea.Cmd {
@@ -860,9 +861,9 @@ func markLive(sessions []domain.SessionSummary, live []procs.LiveProcess) {
 	}
 }
 
-func resumeCmd(cfg config.Config, cwd, sessionID string) tea.Cmd {
+func resumeCmd(cfg config.Config, cwd, sessionID, windowTitle string) tea.Cmd {
 	return func() tea.Msg {
-		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, SessionID: sessionID})
+		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, SessionID: sessionID, WindowTitle: windowTitle})
 		return resumeMsg{sessionID: sessionID, err: err}
 	}
 }

@@ -29,7 +29,7 @@ build() {
   cd "$_pkgname"
   export CGO_ENABLED=0
   export GOFLAGS="-mod=readonly -modcacherw -trimpath -buildmode=pie"
-  go build -ldflags="-s -w" -o claudio ./cmd/claudio
+  go build -ldflags="-s -w -X main.version=$pkgver" -o claudio ./cmd/claudio
 }
 
 package() {

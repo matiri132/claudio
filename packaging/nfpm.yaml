@@ -1,0 +1,32 @@
+# nfpm configuration for the .deb and .rpm packages.
+# `make package` substitutes ${GOARCH} and ${VERSION} with sed before calling
+# nfpm: nfpm itself does not expand variables inside `contents`.
+name: claudio
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: Matias Machado <matias@craftech.io>
+description: |
+  k9s-style TUI for Claude Code.
+  Browse local sessions, see what each one is doing, rate-limit and context
+  gauges, project groups, artifacts, a conversation reader and resume from
+  anywhere.
+vendor: claudio
+homepage: https://github.com/matiri132/claudio
+license: MIT
+depends:
+  - jq
+contents:
+  - src: ./dist/claudio-linux-${GOARCH}
+    dst: /usr/bin/claudio
+    file_info:
+      mode: 0755
+  - src: ./LICENSE
+    dst: /usr/share/doc/claudio/LICENSE
+  - src: ./README.md
+    dst: /usr/share/doc/claudio/README.md
+  # :roadmap resolves /usr/share/claudio/BACKLOG.md as its system-install fallback.
+  - src: ./BACKLOG.md
+    dst: /usr/share/claudio/BACKLOG.md

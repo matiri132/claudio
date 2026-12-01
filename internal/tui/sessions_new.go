@@ -393,7 +393,9 @@ func (v *SessionsView) spawnSessionInProject() tea.Cmd {
 // verbatim as the initial prompt; empty task means claude opens blank.
 func spawnNewSessionCmd(cfg config.Config, cwd, task string) tea.Cmd {
 	return func() tea.Msg {
-		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, NewSessionID: launch.NewSessionID(), InitialPrompt: task})
+		id := launch.NewSessionID()
+		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, NewSessionID: id, InitialPrompt: task,
+			WindowTitle: newWindowTitle(cfg, cwd, "", id)})
 		return newProjectMsg{path: cwd, err: err}
 	}
 }
@@ -499,7 +501,9 @@ func spawnNewCmd(cfg config.Config, cwd, desc string) tea.Cmd {
 		if d := strings.TrimSpace(desc); d != "" {
 			prompt = "/init " + d
 		}
-		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, NewSessionID: launch.NewSessionID(), InitialPrompt: prompt})
+		id := launch.NewSessionID()
+		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, NewSessionID: id, InitialPrompt: prompt,
+			WindowTitle: newWindowTitle(cfg, cwd, "", id)})
 		return newProjectMsg{path: cwd, err: err}
 	}
 }
