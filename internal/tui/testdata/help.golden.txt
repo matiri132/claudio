@@ -27,6 +27,7 @@ claudio  ▸  :help
 │    :group delete N  delete user-group (with confirm)                                                                                                       │
 │    :starred         hide / show the ★ Starred panel                                                                                                        │
 │    :help            this help (same as ?)                                                                                                                  │
+│    :title <text>    set the session title (leading KEY-123 words become its tickets)                                                                       │
 │    :q / :quit       exit claudio                                                                                                                           │
 │                                                                                                                                                            │
 │  KEYS                                                                                                                                                      │

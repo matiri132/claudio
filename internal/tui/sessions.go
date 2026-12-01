@@ -438,6 +438,19 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		if cmd := runLoadedObservers(v.cfg, m.groups); cmd != nil {
 			return v, cmd
 		}
+	case ResultMsg:
+		switch {
+		case m.Err != "":
+			v.Error(m.Err)
+		case m.Warn != "":
+			v.Warn(m.Warn)
+		case m.Info != "":
+			v.Info(m.Info)
+		}
+		if m.Reload {
+			v.refreshing = true
+			return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
+		}
 	case notifyFailedMsg:
 		if !notifyWarned {
 			notifyWarned = true

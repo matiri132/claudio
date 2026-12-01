@@ -14,6 +14,7 @@ type rawEntry struct {
 	Type        string          `json:"type"`
 	SessionID   string          `json:"sessionId"`
 	AITitle     string          `json:"aiTitle"`
+	CustomTitle string          `json:"customTitle"`
 	Timestamp   string          `json:"timestamp"`
 	IsSidechain bool            `json:"isSidechain"`
 	Cwd         string          `json:"cwd"`
@@ -72,6 +73,10 @@ func ParseSummary(path string) (domain.SessionSummary, error) {
 		}
 		if e.AITitle != "" {
 			s.Title = e.AITitle
+		}
+		// /rename appends a custom-title line each time; the last one wins.
+		if e.Type == "custom-title" {
+			s.CustomTitle = e.CustomTitle
 		}
 		if e.Cwd != "" {
 			if firstCwd == "" {
