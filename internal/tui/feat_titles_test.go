@@ -11,8 +11,9 @@ func TestCustomTitleAndTicketsFromFixture(t *testing.T) {
 	app := newTestApp(t)
 	press(app, "j", "enter")
 	list := app.View()
-	if !strings.Contains(list, "ACME-118 ACME-121 nightly ETL") {
-		t.Errorf("session list does not show the /rename title:\n%s", list)
+	// Tickets have their own column; the title column shows the summary.
+	if !strings.Contains(list, "ACME-118 +1") || !strings.Contains(list, "nightly ETL retries") {
+		t.Errorf("session list does not show the /rename title and its tickets:\n%s", list)
 	}
 	if strings.Contains(list, "Add retries to nightly ETL") {
 		t.Error("generated title still shown for a session that has its own")
@@ -61,7 +62,7 @@ func TestTitleCommand(t *testing.T) {
 
 	send(app, loadSessionsCmd(nil)())
 	view := app.View()
-	if !strings.Contains(view, "OPS-9 rotate certs") {
+	if !strings.Contains(view, "OPS-9") || !strings.Contains(view, "rotate certs") {
 		t.Errorf("new title not shown after reload:\n%s", view)
 	}
 	_ = id

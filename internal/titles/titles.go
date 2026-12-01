@@ -272,3 +272,64 @@ func Flush(sessionID, transcriptPath string) error {
 	}
 	return os.Remove(filepath.Join(PendingDir(), sessionID))
 }
+
+// IsTicket reports whether s has the shape of an issue key (ACME-118).
+func IsTicket(s string) bool { return ticketRe.MatchString(s) }
+
+// NormalizeKey upper-cases an issue key typed by hand ("acme-118").
+func NormalizeKey(s string) string { return strings.ToUpper(strings.TrimSpace(s)) }
+
+// Format builds a title from its tickets and its summary.
+func Format(tickets []string, summary string) string {
+	parts := append([]string{}, tickets...)
+	if s := Normalize(summary); s != "" {
+		parts = append(parts, s)
+	}
+	return strings.Join(parts, " ")
+}
+
+func indexOf(list []string, key string) int {
+	for i, k := range list {
+		if k == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// WithAdded returns title with keys appended to its tickets, skipping the
+// ones it already has. The summary is untouched.
+func WithAdded(title string, keys ...string) string {
+	tickets, summary := Parse(title)
+	for _, k := range keys {
+		if indexOf(tickets, k) < 0 {
+			tickets = append(tickets, k)
+		}
+	}
+	return Format(tickets, summary)
+}
+
+// WithRemoved returns title without keys among its tickets. missing lists
+// the keys that were not there.
+func WithRemoved(title string, keys ...string) (result string, missing []string) {
+	tickets, summary := Parse(title)
+	for _, k := range keys {
+		i := indexOf(tickets, k)
+		if i < 0 {
+			missing = append(missing, k)
+			continue
+		}
+		tickets = append(tickets[:i], tickets[i+1:]...)
+	}
+	return Format(tickets, summary), missing
+}
+
+// WithMain returns title with key as its first ticket, adding it when it
+// was not one of them. The other tickets keep their order.
+func WithMain(title, key string) string {
+	tickets, summary := Parse(title)
+	if i := indexOf(tickets, key); i >= 0 {
+		tickets = append(tickets[:i], tickets[i+1:]...)
+	}
+	return Format(append([]string{key}, tickets...), summary)
+}

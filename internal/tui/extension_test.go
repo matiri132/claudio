@@ -176,7 +176,7 @@ func TestEnricherMarkerAndCardLines(t *testing.T) {
 	app := newTestApp(t)
 	press(app, "j", "enter")
 	list := app.View()
-	if !strings.Contains(list, "ACME-118 custom title") {
+	if !strings.Contains(list, "ACME-118") || !strings.Contains(list, "custom title") {
 		t.Error("custom title not shown in the session list")
 	}
 	if !strings.Contains(list, "│ ?  ") {

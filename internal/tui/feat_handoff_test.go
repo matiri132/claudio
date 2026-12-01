@@ -38,7 +38,7 @@ func TestHandoffCommand(t *testing.T) {
 		t.Error("project list: must ask for a session")
 	}
 	press(app, "j", "enter", "j") // session 1111, tickets ACME-118 ACME-121
-	if exec1(t, app, "handoff"); !strings.Contains(app.View(), ":handoff <what the new session will work on>") {
+	if exec1(t, app, "handoff"); !strings.Contains(app.View(), "<what the new session will work on>") {
 		t.Error("no focus: must show the usage")
 	}
 
