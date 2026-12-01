@@ -26,6 +26,10 @@ import (
 	"github.com/matiri132/claudio/internal/trash"
 )
 
+// timeNow is the clock used for every age shown on screen ("2m", "3d").
+// Tests pin it so rendered output is reproducible.
+var timeNow = time.Now
+
 type sessionsLoadedMsg struct {
 	groups []domain.Group
 	err    error
@@ -1822,7 +1826,7 @@ func formatStarredRow(num int, s domain.SessionSummary, inner int) string {
 		gapW    = 2 // standard inter-column gap
 	)
 
-	last := humanAge(time.Since(s.LastActivity))
+	last := humanAge(timeNow().Sub(s.LastActivity))
 	lastW := ansi.StringWidth(last)
 	tokens := humanInt(s.TotalTokens())
 	model := shortModel(s.Model)
@@ -2041,7 +2045,7 @@ func (v *SessionsView) renderMetricLines() (line5h, line7d string) {
 		line7d = metricLabelStyle.Render("Used 7d: ") + " " + muted
 		return
 	}
-	stale := time.Since(mtime) > 5*time.Minute
+	stale := timeNow().Sub(mtime) > 5*time.Minute
 	line5h = metricLabelStyle.Render("Used 5h: ") + " " + colorPctStale(d.RateLimits.FiveHour.UsedPercentage, stale)
 	if r := formatResetsIn(d.RateLimits.FiveHour.ResetsAt); r != "" {
 		line5h += " " + metricLabelStyle.Render("in "+r)
@@ -2353,7 +2357,7 @@ func (v *SessionsView) renderGroupCard() string {
 		labelLine("Total Tokens:", fmt.Sprintf("%d (%s)", g.TotalTokens, humanInt(g.TotalTokens))),
 		labelLine("Last Activity:", fmt.Sprintf("%s (%s ago)",
 			g.LastActivity.Format("2006-01-02 15:04:05"),
-			humanAge(time.Since(g.LastActivity)))),
+			humanAge(timeNow().Sub(g.LastActivity)))),
 	)
 	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
 }
@@ -2376,7 +2380,7 @@ func (v *SessionsView) renderSessionCard() string {
 		labelLine("Status:", status),
 		labelLine("Started:", formatTime(s.StartedAt)),
 		labelLine("Last Activity:", fmt.Sprintf("%s (%s ago)",
-			formatTime(s.LastActivity), humanAge(time.Since(s.LastActivity)))),
+			formatTime(s.LastActivity), humanAge(timeNow().Sub(s.LastActivity)))),
 		labelLine("Turns:", fmt.Sprintf("%d", s.Turns)),
 		labelLine("User Messages:", fmt.Sprintf("%d", s.UserMsgs)),
 		labelLine("Assistant Msgs:", fmt.Sprintf("%d", s.AssistantMsgs)),
@@ -2556,7 +2560,7 @@ func (v *SessionsView) renderConfirmRestoreCard() string {
 		labelLine("Size:", humanBytes(e.SizeBytes)),
 		labelLine("Deleted:", fmt.Sprintf("%s (%s ago)",
 			e.DeletedAt.Format("2006-01-02 15:04:05"),
-			humanAge(time.Since(e.DeletedAt)))),
+			humanAge(timeNow().Sub(e.DeletedAt)))),
 		"",
 		cardValue.Render("Will restore to " + pathutil.Display(e.OriginalPath)),
 	}
@@ -3139,7 +3143,7 @@ func (v *SessionsView) groupRows() []table.Row {
 				indent + sessions,
 				indent + fmt.Sprintf("%d", g.TotalTurns),
 				indent + humanInt(g.TotalTokens),
-				indent + humanAge(time.Since(g.LastActivity)),
+				indent + humanAge(timeNow().Sub(g.LastActivity)),
 			})
 		}
 	}
@@ -3193,7 +3197,7 @@ func ageOrDash(t time.Time) string {
 	if t.IsZero() {
 		return "—"
 	}
-	return humanAge(time.Since(t))
+	return humanAge(timeNow().Sub(t))
 }
 
 func detailColumns(termWidth int) []table.Column {
@@ -3231,7 +3235,7 @@ func detailRows(ss []domain.SessionSummary) []table.Row {
 			ctx,
 			fmt.Sprintf("%d", s.Turns),
 			humanInt(s.TotalTokens()),
-			humanAge(time.Since(s.LastActivity)),
+			humanAge(timeNow().Sub(s.LastActivity)),
 		})
 	}
 	return rows
@@ -3340,7 +3344,7 @@ func (v *SessionsView) trashRows() []table.Row {
 			truncate(pathutil.Display(e.Cwd), 29),
 			truncate(shortModel(e.Model), 17),
 			humanBytes(e.SizeBytes),
-			humanAge(time.Since(e.DeletedAt)),
+			humanAge(timeNow().Sub(e.DeletedAt)),
 		})
 	}
 	return rows
