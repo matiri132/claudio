@@ -11,18 +11,20 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Entry holds per-project user overrides. Only Name (cosmetic rename) and
-// Groups (user-defined supergroup membership) are honored today; Notes and
-// Tag are reserved for future verbs.
+// Entry holds per-project user overrides. Only Name (cosmetic rename),
+// Groups (user-defined supergroup membership) and Members (adopted sibling
+// paths) are honored today; Notes and Tag are reserved for future verbs.
 type Entry struct {
-	Name   string   `toml:"name,omitempty"`
-	Notes  string   `toml:"notes,omitempty"`
-	Tag    string   `toml:"tag,omitempty"`
-	Groups []string `toml:"groups,omitempty"`
+	Name    string   `toml:"name,omitempty"`
+	Notes   string   `toml:"notes,omitempty"`
+	Tag     string   `toml:"tag,omitempty"`
+	Groups  []string `toml:"groups,omitempty"`
+	Members []string `toml:"members,omitempty"`
 }
 
 func (e Entry) IsEmpty() bool {
-	return e.Name == "" && e.Notes == "" && e.Tag == "" && len(e.Groups) == 0
+	return e.Name == "" && e.Notes == "" && e.Tag == "" &&
+		len(e.Groups) == 0 && len(e.Members) == 0
 }
 
 // UserGroup is a user-defined supergroup that gathers multiple auto-detected
@@ -304,6 +306,45 @@ func (s *Store) ProjectGroups(path string) []string {
 	}
 	out := append([]string(nil), e.Groups...)
 	sort.Strings(out)
+	return out
+}
+
+// MemberOwners maps each adopted member path to the project path that
+// declares it via `members`. Auto-detected grouping keys off directory
+// ancestry, so sibling projects can never share a row; declaring a member
+// attaches its sessions to the owning project regardless of where it sits
+// on disk.
+//
+// Self-references are ignored. When two projects claim the same member the
+// lexicographically first owner wins, so the mapping stays stable across
+// runs no matter how Go orders the map.
+func (s *Store) MemberOwners() map[string]string {
+	if len(s.entries) == 0 {
+		return nil
+	}
+	owners := make([]string, 0, len(s.entries))
+	for path := range s.entries {
+		if len(s.entries[path].Members) > 0 {
+			owners = append(owners, path)
+		}
+	}
+	if len(owners) == 0 {
+		return nil
+	}
+	sort.Strings(owners)
+
+	out := make(map[string]string)
+	for _, owner := range owners {
+		for _, m := range s.entries[owner].Members {
+			if m == "" || m == owner {
+				continue
+			}
+			if _, taken := out[m]; taken {
+				continue
+			}
+			out[m] = owner
+		}
+	}
 	return out
 }
 
