@@ -29,6 +29,7 @@ claudio  ▸  :help
 │    :starred         hide / show the ★ Starred panel                                                                                                        │
 │    :help            this help (same as ?)                                                                                                                  │
 │    :artifacts       files Claude wrote or edited in the session under the cursor                                                                           │
+│    :cmd             saved shell commands for this project (:cmd add [-g] <name> :: <command>)                                                              │
 │    :title <text>    set the session title (leading KEY-123 words become its tickets)                                                                       │
 │    :view            read the conversation of the session under the cursor (read-only)                                                                      │
 │    :q / :quit       exit claudio                                                                                                                           │

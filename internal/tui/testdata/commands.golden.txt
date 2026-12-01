@@ -1,0 +1,45 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
+│ Claude                                       ││ Cheatsheet                                                   ││ claudio                                      │
+│ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
+│ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
+│ Live:     0                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
+│ Sessions: 3                                  ││   <:q>         quit                                          ││                                              │
+│ Today:    0 tok                              ││                                                              ││                                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
+claudio  ▸  :cmd  ▸  /home/u/acme-api
+  2 commands  •  run in /home/u/acme-api
+
+▸ project  tests  make test | tee out.log
+  global   sso    aws sso login --profile $AWS_PROFILE
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+:cmd add [-g] <name> :: <command>
+2 groups • 3 sessions • 0 live
+[↵] run in a new terminal • [e] edit commands.toml • [r] reload • [↑↓/jk] nav • [esc] back
