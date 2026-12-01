@@ -76,6 +76,16 @@ func Load(path string) ([]Item, error) {
 					if text == "" {
 						continue
 					}
+					// Text Claude Code wrote in the user's name: meta
+					// entries and the XML wrappers around slash commands.
+					// A command is worth one line; the rest is plumbing.
+					if name, ok := slashCommand(text); ok {
+						items = append(items, Item{Kind: KindNotice, Time: e.Timestamp, Text: "ran " + name})
+						continue
+					}
+					if e.IsMeta || isPlumbing(text) {
+						continue
+					}
 					if strings.HasPrefix(text, interruptedPrefix) {
 						items = append(items, Item{Kind: KindNotice, Time: e.Timestamp, Text: interruptedText})
 						continue
@@ -168,6 +178,37 @@ func toolSummary(b transcript.Block) string {
 // oneLine keeps the first non-blank line of s and marks the cut with an
 // ellipsis, so a heredoc or a long prompt stays a one-line summary without
 // pretending to be the whole thing.
+// slashCommand recognises the wrapper Claude Code writes when the user
+// runs a slash command: <command-name>/model</command-name>...
+func slashCommand(text string) (string, bool) {
+	const open, closeTag = "<command-name>", "</command-name>"
+	i := strings.Index(text, open)
+	if i < 0 || !strings.HasPrefix(text, "<command-") {
+		return "", false
+	}
+	rest := text[i+len(open):]
+	j := strings.Index(rest, closeTag)
+	if j < 0 {
+		return "", false
+	}
+	name := strings.TrimSpace(rest[:j])
+	if name == "" {
+		return "", false
+	}
+	return name, true
+}
+
+// isPlumbing reports whether a user text is entirely a block Claude Code
+// generated: local command output and caveats, system reminders.
+func isPlumbing(text string) bool {
+	for _, p := range []string{"<local-command-", "<system-reminder>", "<command-message>", "<command-args>"} {
+		if strings.HasPrefix(text, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func oneLine(s string) string {
 	first, more := "", false
 	for _, l := range strings.Split(s, "\n") {
