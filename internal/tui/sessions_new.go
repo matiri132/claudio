@@ -11,6 +11,7 @@ import (
 	"github.com/matiri132/claudio/internal/claudefs"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
+	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/mover"
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/terminal"
@@ -392,7 +393,7 @@ func (v *SessionsView) spawnSessionInProject() tea.Cmd {
 // verbatim as the initial prompt; empty task means claude opens blank.
 func spawnNewSessionCmd(cfg config.Config, cwd, task string) tea.Cmd {
 	return func() tea.Msg {
-		err := terminal.Spawn(cfg, cwd, "", task)
+		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, NewSessionID: launch.NewSessionID(), InitialPrompt: task})
 		return newProjectMsg{path: cwd, err: err}
 	}
 }
@@ -498,7 +499,7 @@ func spawnNewCmd(cfg config.Config, cwd, desc string) tea.Cmd {
 		if d := strings.TrimSpace(desc); d != "" {
 			prompt = "/init " + d
 		}
-		err := terminal.Spawn(cfg, cwd, "", prompt)
+		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, NewSessionID: launch.NewSessionID(), InitialPrompt: prompt})
 		return newProjectMsg{path: cwd, err: err}
 	}
 }
