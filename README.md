@@ -73,6 +73,10 @@ way to resume any of them in a fresh terminal.
 - **Saved commands** — `:cmd` lists shell commands you saved, global or per
   project, and runs the chosen one in a new terminal in the project's
   directory. They live in `~/.config/claudio/commands.toml`.
+- **Handoff** — `:handoff <focus>` continues one part of a session's work
+  in a new session. The source session writes a note with only the context
+  that part needs; the new session starts in the same directory with the
+  note as its first message. Notes are kept in `~/.claude/handoffs/`.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -163,6 +167,7 @@ verbatim.
 | `:view`, `:v` | Read the conversation of the cursor's session (also `v`) |
 | `:cmd` | Saved commands for the cursor's project; Enter runs one, `e` edits the file |
 | `:cmd add [-g] <name> :: <command>` | Save a command for this project (`-g`: global) |
+| `:handoff <focus>` | New session that continues `<focus>` from the cursor's session, with a focused note |
 | `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |

@@ -125,3 +125,32 @@ func TestNewPlan(t *testing.T) {
 		t.Error("missing binary: want an error")
 	}
 }
+
+func TestPromptFile(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	_ = os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
+	cfg := config.Default()
+	cfg.Claude.Bin = bin
+	pf := filepath.Join(dir, "prompt.txt")
+	_ = os.WriteFile(pf, []byte("  first line\nsecond line with 'quotes' and $(id)\n"), 0o600)
+
+	o := Options{Cwd: dir, NewSessionID: "u-1", Name: "ACME-1 x", PromptFile: pf}
+	if got, _, err := ParseRunArgs(RunArgs(o)[1:]); err != nil || got.PromptFile != pf {
+		t.Fatalf("round trip lost the prompt file: %+v %v", got, err)
+	}
+	p, err := NewPlan(cfg, o, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--session-id", "u-1", "--name", "ACME-1 x", "first line\nsecond line with 'quotes' and $(id)"}
+	if !reflect.DeepEqual(p.Args, want) {
+		t.Errorf("Args = %q, want %q", p.Args, want)
+	}
+	if _, err := os.Stat(pf); err == nil {
+		t.Error("the prompt file must be removed once read")
+	}
+	if _, err := NewPlan(cfg, o, nil); err == nil {
+		t.Error("a missing prompt file must be an error, not a session without its first message")
+	}
+}
