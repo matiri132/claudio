@@ -30,6 +30,7 @@ claudio  ▸  :help
 │    :help            this help (same as ?)                                                                                                                  │
 │    :artifacts       files Claude wrote or edited in the session under the cursor                                                                           │
 │    :title <text>    set the session title (leading KEY-123 words become its tickets)                                                                       │
+│    :view            read the conversation of the session under the cursor (read-only)                                                                      │
 │    :q / :quit       exit claudio                                                                                                                           │
 │                                                                                                                                                            │
 │  KEYS                                                                                                                                                      │
@@ -47,6 +48,7 @@ claudio  ▸  :help
 │    ?                this help                                                                                                                              │
 │    Ctrl+C           quit (safety)                                                                                                                          │
 │    a                artifacts of the session under the cursor                                                                                              │
+│    v                read the conversation of the session under the cursor                                                                                  │
 │                                                                                                                                                            │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 2 groups • 3 sessions • 0 live

@@ -44,6 +44,9 @@ type Entry struct {
 	Timestamp   time.Time // zero when the line carries none
 	Cwd         string
 	IsSidechain bool
+	// IsMeta marks entries Claude Code wrote on the user's behalf that the
+	// user never typed: caveats around local commands, injected context.
+	IsMeta bool
 
 	AITitle     string // Type == "ai-title"
 	CustomTitle string // Type == "custom-title" (written by /rename)
@@ -121,6 +124,7 @@ type rawEntry struct {
 	Timestamp   string          `json:"timestamp"`
 	Cwd         string          `json:"cwd"`
 	IsSidechain bool            `json:"isSidechain"`
+	IsMeta      bool            `json:"isMeta"`
 	AITitle     string          `json:"aiTitle"`
 	CustomTitle string          `json:"customTitle"`
 	AgentName   string          `json:"agentName"`
@@ -188,6 +192,7 @@ func Parse(line []byte) (Entry, bool) {
 		SessionID:   r.SessionID,
 		Cwd:         r.Cwd,
 		IsSidechain: r.IsSidechain,
+		IsMeta:      r.IsMeta,
 		AITitle:     r.AITitle,
 		CustomTitle: r.CustomTitle,
 		AgentName:   r.AgentName,
