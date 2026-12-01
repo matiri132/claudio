@@ -345,6 +345,19 @@ make try PR=some/branch     # a branch on origin, before its PR exists
 make try PR=local           # same, for the current working tree
 ```
 
+To see session status and notifications without the real `claude`, keep
+`make try` open and, from a second terminal, simulate a running session in
+its sandbox:
+
+```bash
+make sim E=start      # a fake claude starts in initech-web
+make sim E=working    # ◐
+make sim E=waiting    # !  and a desktop notification
+make sim E=done       # ✓  and a desktop notification
+make sim E=stop
+make sim E=where      # where the sandbox of the last make try is
+```
+
 `make try` stores the binary under `~/.cache/claudio/pr/<PR>/` and never
 replaces the installed `claudio`. Levels 1 and 2 use a fake `claude`
 (`scripts/fake-claude.sh`) that records how it was invoked instead of

@@ -11,13 +11,17 @@ LDFLAGS := -X main.version=$(VERSION)
 PR ?= local
 LEVEL ?= 1
 
-.PHONY: build install uninstall init clean test try smoke
+.PHONY: build install uninstall init clean test try sim smoke
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/claudio
 
 try:
 	@scripts/try.sh $(PR) $(LEVEL)
+
+# make sim E=start|working|waiting|done|idle|stop|where   simulate a running session in the last `make try` sandbox
+sim:
+	@scripts/try-sim.sh $(E)
 
 smoke: build
 	@scripts/smoke.sh ./$(BIN)
