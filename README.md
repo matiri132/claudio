@@ -58,6 +58,11 @@ way to resume any of them in a fresh terminal.
 - **Desktop notifications** — while claudio is open, a notification tells
   you when a session starts waiting for your answer or finishes its turn.
   Turn them off with `[notify] enabled = false`.
+- **Your own titles and tickets** — a title you give a session (with
+  `/rename` in Claude or `:title` in claudio) replaces the generated one.
+  Leading issue keys become the session's tickets: `ACME-118 ACME-121
+  nightly ETL retries` has two. `:title` writes the title the way `/rename`
+  does, so `claude --resume` shows the same name.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -144,6 +149,7 @@ verbatim.
 | `:q`, `:quit`, `:exit` | Quit claudio |
 | `:rename <name>` | Cosmetic rename of the cursor's project group |
 | `:rename ""` | Clear the override and revert to the auto-detected name |
+| `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
 | `:move`, `:mv` | Open the directory picker for the cursor's session |

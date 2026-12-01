@@ -57,6 +57,17 @@ func runLoadedObservers(cfg config.Config, groups []domain.Group) tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// ResultMsg is what a feature's background command returns to report its
+// outcome: a toast of the matching severity and, optionally, a reload of
+// the session list. It saves every feature from adding its own message
+// type to SessionsView.Update.
+type ResultMsg struct {
+	Info   string
+	Warn   string
+	Err    string
+	Reload bool
+}
+
 // CardLine is one "Label:  value" row of a describe card.
 type CardLine struct {
 	Label string

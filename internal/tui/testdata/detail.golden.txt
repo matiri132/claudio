@@ -10,7 +10,7 @@ claudio  ▸  :sessions  ▸  /home/u/acme-api
 │     PROJECT                  WORKING DIR                        TITLE                                  MODEL             CTX    TURNS   TOKENS      LAST     │
 │──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ ·   acme-api                 /home/u/acme-api                   Rotate TLS certificates                opus-5-5          —      1       10.0k       2d       │
-│ ·   acme-api                 /home/u/acme-api                   Add retries to nightly ETL             fable-5-2         —      8       80.0k       3d       │
+│ ·   acme-api                 /home/u/acme-api                   ACME-118 ACME-121 nightly ETL …        fable-5-2         —      8       80.0k       3d       │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
