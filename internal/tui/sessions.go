@@ -435,6 +435,14 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		}
 		v.refreshStarred()
 		v.rebuildTable()
+		if cmd := runLoadedObservers(v.cfg, m.groups); cmd != nil {
+			return v, cmd
+		}
+	case notifyFailedMsg:
+		if !notifyWarned {
+			notifyWarned = true
+			v.Warn("notifications off: " + m.err.Error())
+		}
 	case trashLoadedMsg:
 		v.refreshing = false
 		if m.err != nil {
