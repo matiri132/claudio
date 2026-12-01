@@ -46,3 +46,13 @@ func DecodeProjectDir(encoded string) string {
 	}
 	return strings.ReplaceAll(encoded, "-", "/")
 }
+
+// EncodeProjectDir maps an absolute path to Claude's project-bucket
+// directory name by replacing slashes with dashes
+// ("/home/user/proj" -> "-home-user-proj"). This direction is lossless
+// (unlike DecodeProjectDir), so it's the reliable way to test whether a
+// given cwd is the one Claude used to bucket a session — which is what
+// `claude --resume <id>` keys off of.
+func EncodeProjectDir(path string) string {
+	return strings.ReplaceAll(path, "/", "-")
+}

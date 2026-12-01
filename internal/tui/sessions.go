@@ -335,7 +335,7 @@ func NewSessionsView(cfg config.Config, meta *metadata.Store) *SessionsView {
 
 func (v *SessionsView) Init() tea.Cmd {
 	v.refreshing = true
-	return tea.Batch(loadSessionsCmd(), tickCmd(), toastTickCmd(), spinnerTickCmd())
+	return tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), tickCmd(), toastTickCmd(), spinnerTickCmd())
 }
 
 // Info, Warn, Error push a transient toast. Callers don't need to compose
@@ -970,7 +970,7 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		// Reload sessions so the new project's first session appears as soon
 		// as claude renders its first turn.
 		v.refreshing = true
-		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
+		return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
 	case deleteResultMsg:
 		v.refreshing = false
 		if m.err != nil {
@@ -981,7 +981,7 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		v.mode = modeDetail
 		v.pendingDelete = nil
 		v.refreshing = true
-		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
+		return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
 	case restoreResultMsg:
 		v.refreshing = false
 		if m.err != nil {
@@ -1013,7 +1013,7 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		v.mode = modeGroups
 		v.selected = nil
 		v.refreshing = true
-		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
+		return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
 	case consolidateResultMsg:
 		v.refreshing = false
 		switch {
@@ -1030,7 +1030,7 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		v.mode = modeGroups
 		v.selected = nil
 		v.refreshing = true
-		return v, tea.Batch(loadSessionsCmd(), spinnerTickCmd())
+		return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
 	case toastTickMsg:
 		if v.currentToast != nil && time.Now().After(v.currentToast.Expiry) {
 			v.currentToast = nil
@@ -1456,7 +1456,7 @@ func (v *SessionsView) refreshCmd() tea.Cmd {
 	case v.mode == modeRoadmap:
 		loadCmd = loadRoadmapCmd()
 	default:
-		loadCmd = loadSessionsCmd()
+		loadCmd = loadSessionsCmd(v.meta.MemberOwners())
 	}
 	return tea.Batch(loadCmd, spinnerTickCmd())
 }
@@ -3494,7 +3494,7 @@ func isAllDigits(s string) bool {
 	return true
 }
 
-func loadSessionsCmd() tea.Cmd {
+func loadSessionsCmd(owner map[string]string) tea.Cmd {
 	return func() tea.Msg {
 		root := claudefs.ProjectsRoot()
 		files, err := claudefs.ListJSONLs(root)
@@ -3521,7 +3521,7 @@ func loadSessionsCmd() tea.Cmd {
 				sessions[i].ContextPct = &pct
 			}
 		}
-		groups := domain.BuildGroups(sessions, pathutil.Home())
+		groups := domain.BuildGroups(sessions, pathutil.Home(), owner)
 		return sessionsLoadedMsg{groups: groups}
 	}
 }
