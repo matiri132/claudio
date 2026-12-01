@@ -54,11 +54,57 @@ grep -q "statusline.sh" "$SBX/home/.claude/settings.json" 2>/dev/null \
   && pass "init wires the statusline in the sandbox settings.json" \
   || bad "init did not wire the statusline"
 
+# Status hooks: init registers them, and the installed script turns a hook
+# payload into the one-word status file claudio reads.
+grep -q "status-hook.sh' Stop" "$SBX/home/.claude/settings.json" 2>/dev/null \
+  && pass "init wires the status hooks in the sandbox settings.json" \
+  || bad "init did not wire the status hooks"
+out="$(run hooks status 2>&1)"
+case "$out" in installed:*SessionEnd*) pass "hooks status reports installed" ;; *) bad "hooks status" "$out" ;; esac
+hook="$SBX/home/.local/share/claudio/status-hook.sh"
+printf '{"session_id":"smoke-session","hook_event_name":"Stop"}' | sandbox_run "$SBX" sh "$hook" Stop
+[ "$(cat "$SBX/home/.cache/claudio/status/smoke-session" 2>/dev/null)" = "done" ] \
+  && pass "status hook records a finished turn" || bad "status hook did not write the status file"
+
 out="$(run statusline status 2>&1)"
 case "$out" in installed:*) pass "statusline status reports installed" ;; *) bad "statusline status" "$out" ;; esac
 
 out="$(run backend sessions 2>&1)"
 [ "$out" = "claude: 3 sessions" ] && pass "backend sessions: $out" || bad "backend sessions (want 'claude: 3 sessions')" "$out"
+
+# `claudio run` is what the terminal executes for every session. --dry-run
+# must describe the launch; without it the fake claude must receive the
+# resume flags, the session cwd and none of the inherited session variables.
+sid=11111111-1111-4111-8111-111111111111
+work="$SBX/work/acme-api"
+sandbox_write_config "$SBX" ""
+out="$(CLAUDECODE=1 CLAUDE_CODE_CHILD_SESSION=1 run run --dry-run --cwd "$work" --session "$sid" 2>&1)"
+want="bin: $SBX/bin/claude
+cwd: $work
+arg: --resume
+arg: $sid"
+# The smoke test may itself run inside a Claude session, which adds more
+# inherited variables: require the two set above, allow others.
+if [ "$(head -4 <<<"$out")" = "$want" ] && grep -qx "env-removed: CLAUDECODE" <<<"$out" \
+   && grep -qx "env-removed: CLAUDE_CODE_CHILD_SESSION" <<<"$out" \
+   && ! grep -vqE "^(bin|cwd|arg|env-removed): " <<<"$out"; then
+  pass "run --dry-run describes the launch"
+else
+  bad "run --dry-run" "$out"
+fi
+
+: > "$SBX/fake-claude.log"
+out="$(CLAUDECODE=1 CLAUDE_CODE_CHILD_SESSION=1 run run --cwd "$work" --session "$sid" </dev/null 2>&1)"; code=$?
+log="$(cat "$SBX/fake-claude.log" 2>/dev/null)"
+if [ "$code" -eq 0 ] && grep -q "cwd=$work\$" <<<"$log" && grep -q "argv\[1\]=--resume" <<<"$log" \
+   && grep -q "argv\[2\]=$sid" <<<"$log" && ! grep -qE "CLAUDECODE|CLAUDE_CODE_CHILD_SESSION" <<<"$log"; then
+  pass "run execs claude with --resume, in the session cwd, without inherited session vars"
+else
+  bad "run (exit $code)" "$log $out"
+fi
+
+out="$(run run --cwd "$SBX/missing" --session "$sid" 2>&1)"; code=$?
+[ "$code" -eq 1 ] && pass "run fails when the cwd does not exist" || bad "run with missing cwd exited $code" "$out"
 
 out="$(run no-such-command 2>&1)"; code=$?
 [ "$code" -eq 2 ] && pass "unknown subcommand exits 2" || bad "unknown subcommand exit code $code" "$out"

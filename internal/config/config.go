@@ -14,7 +14,21 @@ type Config struct {
 	Terminal TerminalConfig `toml:"terminal"`
 	Claude   ClaudeConfig   `toml:"claude"`
 	New      NewConfig      `toml:"new"`
+	Notify   NotifyConfig   `toml:"notify"`
 }
+
+// NotifyConfig controls desktop notifications about session status.
+type NotifyConfig struct {
+	// Enabled turns notifications on. Nil means "not set", which is on:
+	// a pointer so that an explicit `enabled = false` survives Load.
+	Enabled *bool `toml:"enabled,omitempty"`
+	// Command replaces notify-send. It is run without a shell, with the
+	// title and the body as its last two arguments.
+	Command []string `toml:"command,omitempty"`
+}
+
+// On reports whether notifications are enabled.
+func (n NotifyConfig) On() bool { return n.Enabled == nil || *n.Enabled }
 
 // NewConfig holds user-tunable defaults for the `:new` wizard. Today
 // only the default base directory is configurable; future templates
@@ -29,7 +43,14 @@ type NewConfig struct {
 type TerminalConfig struct {
 	Name    string `toml:"name"`
 	Command string `toml:"command,omitempty"`
+	// SetTitle labels the window of every session claudio opens with the
+	// project, the session title and a marker claudio uses to find the
+	// window again. Nil means "not set", which is on.
+	SetTitle *bool `toml:"set_title,omitempty"`
 }
+
+// LabelsWindows reports whether session windows get a title from claudio.
+func (t TerminalConfig) LabelsWindows() bool { return t.SetTitle == nil || *t.SetTitle }
 
 type ClaudeConfig struct {
 	Bin string `toml:"bin"`
@@ -38,6 +59,11 @@ type ClaudeConfig struct {
 	// plan caps programmatically. Zero means "use defaults".
 	Limit5h int64 `toml:"limit_5h,omitempty"`
 	Limit7d int64 `toml:"limit_7d,omitempty"`
+	// RemoteControl starts every session claudio launches with Remote
+	// Control enabled, so it can be followed from claude.ai/code and the
+	// mobile app. Off by default: it needs a claude.ai login and, on Team
+	// and Enterprise plans, an owner to allow it.
+	RemoteControl bool `toml:"remote_control,omitempty"`
 }
 
 const (

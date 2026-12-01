@@ -120,7 +120,7 @@ func formatStarredRow(num int, s domain.SessionSummary, inner int) string {
 
 	marker := " "
 	if s.Live {
-		marker = liveGlyph
+		marker = sessionMarker(s)
 	}
 
 	title := displayTitle(s)
@@ -260,15 +260,14 @@ func (v *SessionsView) resumeStarred(idx int) tea.Cmd {
 	}
 	s := v.starredSessions[idx]
 	if s.Live {
-		v.Warn(fmt.Sprintf("session is live (pid %d) — refusing to resume", s.LivePID))
-		return nil
+		return focusSessionCmd(s)
 	}
 	cwd := s.Cwd
 	if cwd == "" {
 		cwd = s.ProjectDecoded
 	}
 	v.refreshing = true
-	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID), spinnerTickCmd())
+	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID, v.windowTitle(s)), spinnerTickCmd())
 }
 
 // refreshStarred re-derives v.starredSessions from the current groups

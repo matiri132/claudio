@@ -1,6 +1,9 @@
 package tui
 
 import (
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
 )
 
@@ -27,6 +30,42 @@ func enrichSessions(sessions []domain.SessionSummary) {
 	for _, fn := range sessionEnrichers {
 		fn(sessions)
 	}
+}
+
+// LoadedObserver is called on the UI goroutine every time a fresh set of
+// sessions arrives. It must return quickly; work that touches the outside
+// world goes in the returned command.
+type LoadedObserver func(cfg config.Config, groups []domain.Group) tea.Cmd
+
+var loadedObservers []LoadedObserver
+
+// RegisterLoadedObserver adds an observer of session refreshes.
+func RegisterLoadedObserver(fn LoadedObserver) {
+	loadedObservers = append(loadedObservers, fn)
+}
+
+func runLoadedObservers(cfg config.Config, groups []domain.Group) tea.Cmd {
+	var cmds []tea.Cmd
+	for _, fn := range loadedObservers {
+		if cmd := fn(cfg, groups); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	if len(cmds) == 0 {
+		return nil
+	}
+	return tea.Batch(cmds...)
+}
+
+// ResultMsg is what a feature's background command returns to report its
+// outcome: a toast of the matching severity and, optionally, a reload of
+// the session list. It saves every feature from adding its own message
+// type to SessionsView.Update.
+type ResultMsg struct {
+	Info   string
+	Warn   string
+	Err    string
+	Reload bool
 }
 
 // CardLine is one "Label:  value" row of a describe card.
@@ -66,6 +105,38 @@ var sessionMarker = func(s domain.SessionSummary) string {
 	}
 	return idleGlyph
 }
+
+// groupMarker is the glyph of a project row in the project list. Like
+// sessionMarker it must return plain text, one cell wide.
+var groupMarker = func(g domain.Group) string {
+	if g.LiveSessions > 0 {
+		return liveGlyph
+	}
+	return " "
+}
+
+// statusBarParts add " • <text>" segments to the status bar of the list
+// views. A part that returns "" is skipped.
+var statusBarParts []func(groups []domain.Group) string
+
+// RegisterStatusBarPart adds a segment to the status bar.
+func RegisterStatusBarPart(fn func(groups []domain.Group) string) {
+	statusBarParts = append(statusBarParts, fn)
+}
+
+// bannerMetrics are extra "Label: value" rows of the Claude box in the
+// banner, after the built-in ones. They are called on every render, so
+// they must only read values computed elsewhere.
+var bannerMetrics []func() (label, value string)
+
+// RegisterBannerMetric adds a row to the Claude box of the banner.
+func RegisterBannerMetric(fn func() (label, value string)) {
+	bannerMetrics = append(bannerMetrics, fn)
+}
+
+// bannerHeight is the number of screen rows the banner takes: the title,
+// the four built-in metrics, the registered ones and the two borders.
+func bannerHeight() int { return 7 + len(bannerMetrics) }
 
 // displayTitle is the title shown for a session everywhere in the UI: the
 // user's own title when there is one, otherwise the one Claude generated.

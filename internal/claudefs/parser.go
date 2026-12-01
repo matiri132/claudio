@@ -3,8 +3,10 @@ package claudefs
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/matiri132/claudio/internal/domain"
@@ -14,6 +16,7 @@ type rawEntry struct {
 	Type        string          `json:"type"`
 	SessionID   string          `json:"sessionId"`
 	AITitle     string          `json:"aiTitle"`
+	CustomTitle string          `json:"customTitle"`
 	Timestamp   string          `json:"timestamp"`
 	IsSidechain bool            `json:"isSidechain"`
 	Cwd         string          `json:"cwd"`
@@ -21,9 +24,44 @@ type rawEntry struct {
 }
 
 type rawMessage struct {
-	Model string   `json:"model"`
-	Usage rawUsage `json:"usage"`
-	Role  string   `json:"role"`
+	ID      string          `json:"id"`
+	Model   string          `json:"model"`
+	Usage   rawUsage        `json:"usage"`
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+// typedPrompt reports whether a user entry is something the person typed.
+// Claude Code also writes tool results and interruption markers as "user"
+// entries; counting those made a session with two prompts and five tool
+// calls look like eight turns.
+func typedPrompt(content json.RawMessage) bool {
+	if len(content) == 0 {
+		return false
+	}
+	var text string
+	if json.Unmarshal(content, &text) == nil {
+		return !strings.HasPrefix(text, "[Request interrupted by user")
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(content, &blocks) != nil {
+		return false
+	}
+	typed := false
+	for _, b := range blocks {
+		switch b.Type {
+		case "tool_result":
+			return false
+		case "text":
+			if !strings.HasPrefix(b.Text, "[Request interrupted by user") {
+				typed = true
+			}
+		}
+	}
+	return typed
 }
 
 type rawUsage struct {
@@ -62,6 +100,12 @@ func ParseSummary(path string) (domain.SessionSummary, error) {
 
 	var firstTS, lastTS time.Time
 	var firstCwd string
+	// Claude Code writes one line per content block of an assistant message
+	// and repeats the message's usage on each. Tokens and the message count
+	// are therefore taken once per message id, last line wins.
+	usageByID := map[string]rawUsage{}
+	seenAssistant := map[string]bool{}
+	anon := 0
 	for scan.Scan() {
 		var e rawEntry
 		if err := json.Unmarshal(scan.Bytes(), &e); err != nil {
@@ -72,6 +116,10 @@ func ParseSummary(path string) (domain.SessionSummary, error) {
 		}
 		if e.AITitle != "" {
 			s.Title = e.AITitle
+		}
+		// /rename appends a custom-title line each time; the last one wins.
+		if e.Type == "custom-title" {
+			s.CustomTitle = e.CustomTitle
 		}
 		if e.Cwd != "" {
 			if firstCwd == "" {
@@ -99,30 +147,49 @@ func ParseSummary(path string) (domain.SessionSummary, error) {
 		}
 		switch e.Type {
 		case "user":
-			if !e.IsSidechain {
+			if e.IsSidechain || len(e.Message) == 0 {
+				break
+			}
+			var m rawMessage
+			if err := json.Unmarshal(e.Message, &m); err == nil && typedPrompt(m.Content) {
 				s.UserMsgs++
 				s.Turns++
 			}
 		case "assistant":
-			if !e.IsSidechain {
+			if len(e.Message) == 0 {
+				break
+			}
+			var m rawMessage
+			if err := json.Unmarshal(e.Message, &m); err != nil {
+				break
+			}
+			// <synthetic> appears on auto-generated turns (errors,
+			// compaction summaries): not a model, not a message Claude
+			// wrote, and its usage is all zeros.
+			if m.Model == syntheticModel {
+				break
+			}
+			if m.Model != "" {
+				s.Model = m.Model
+			}
+			anon++
+			key := m.ID
+			if key == "" {
+				// No id to deduplicate by: count the line on its own.
+				key = fmt.Sprintf("\x00line-%d", anon)
+			}
+			usageByID[key] = m.Usage
+			if !e.IsSidechain && !seenAssistant[key] {
+				seenAssistant[key] = true
 				s.AssistantMsgs++
 			}
-			if len(e.Message) > 0 {
-				var m rawMessage
-				if err := json.Unmarshal(e.Message, &m); err == nil {
-					// <synthetic> appears on auto-generated turns (errors,
-					// compaction summaries). Don't let it overwrite the real
-					// model already detected for this session.
-					if m.Model != "" && m.Model != syntheticModel {
-						s.Model = m.Model
-					}
-					s.InputTokens += m.Usage.InputTokens
-					s.OutputTokens += m.Usage.OutputTokens
-					s.CacheReadTokens += m.Usage.CacheReadInputTokens
-					s.CacheCreationTokens += m.Usage.CacheCreationInputTokens
-				}
-			}
 		}
+	}
+	for _, u := range usageByID {
+		s.InputTokens += u.InputTokens
+		s.OutputTokens += u.OutputTokens
+		s.CacheReadTokens += u.CacheReadInputTokens
+		s.CacheCreationTokens += u.CacheCreationInputTokens
 	}
 	if !firstTS.IsZero() {
 		s.StartedAt = firstTS

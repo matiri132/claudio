@@ -15,6 +15,7 @@ import (
 	"github.com/matiri132/claudio/internal/claudefs"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
+	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/metadata"
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/procs"
@@ -434,6 +435,27 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		}
 		v.refreshStarred()
 		v.rebuildTable()
+		if cmd := runLoadedObservers(v.cfg, m.groups); cmd != nil {
+			return v, cmd
+		}
+	case ResultMsg:
+		switch {
+		case m.Err != "":
+			v.Error(m.Err)
+		case m.Warn != "":
+			v.Warn(m.Warn)
+		case m.Info != "":
+			v.Info(m.Info)
+		}
+		if m.Reload {
+			v.refreshing = true
+			return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
+		}
+	case notifyFailedMsg:
+		if !notifyWarned {
+			notifyWarned = true
+			v.Warn("notifications off: " + m.err.Error())
+		}
 	case trashLoadedMsg:
 		v.refreshing = false
 		if m.err != nil {
@@ -625,15 +647,16 @@ func (v *SessionsView) spawnSelected() tea.Cmd {
 		return nil
 	}
 	if s.Live {
-		v.Warn(fmt.Sprintf("session is live (pid %d) — refusing to resume to avoid corrupting transcript", s.LivePID))
-		return nil
+		// A second claude on the same transcript would corrupt it. Take
+		// the user to the window where it is already running instead.
+		return focusSessionCmd(*s)
 	}
 	cwd := s.Cwd
 	if cwd == "" {
 		cwd = s.ProjectDecoded
 	}
 	v.refreshing = true
-	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID), spinnerTickCmd())
+	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID, v.windowTitle(*s)), spinnerTickCmd())
 }
 
 func (v *SessionsView) handleYes() tea.Cmd {
@@ -777,7 +800,6 @@ func spinnerTickCmd() tea.Cmd {
 const (
 	bannerMinWidth  = 100
 	bannerMinHeight = 24
-	bannerHeight    = 7 // 5 content lines (title + 4 data) + 2 border lines
 )
 
 func loadSessionsCmd(owner map[string]string) tea.Cmd {
@@ -839,9 +861,9 @@ func markLive(sessions []domain.SessionSummary, live []procs.LiveProcess) {
 	}
 }
 
-func resumeCmd(cfg config.Config, cwd, sessionID string) tea.Cmd {
+func resumeCmd(cfg config.Config, cwd, sessionID, windowTitle string) tea.Cmd {
 	return func() tea.Msg {
-		err := terminal.Spawn(cfg, cwd, sessionID, "")
+		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, SessionID: sessionID, WindowTitle: windowTitle})
 		return resumeMsg{sessionID: sessionID, err: err}
 	}
 }

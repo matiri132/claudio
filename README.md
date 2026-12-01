@@ -50,6 +50,39 @@ way to resume any of them in a fresh terminal.
   `claudio init`) lets claudio read the same `rate_limits.{five_hour,seven_day}` and
   per-session `context_window.used_percentage` numbers your Claude statusline
   shows. Pro/Max subscriptions only — on API-key plans the fields are absent.
+- **Session status** — with `claudio hooks install` (run by `claudio init`)
+  each running session reports what it is doing: `◐` working, `!` waiting for
+  a permission or an answer, `✓` finished its turn. The project list shows
+  the most urgent status of its sessions and the status bar counts how many
+  are waiting for you.
+- **Desktop notifications** — while claudio is open, a notification tells
+  you when a session starts waiting for your answer or finishes its turn.
+  Turn them off with `[notify] enabled = false`.
+- **Your own titles and tickets** — a title you give a session (with
+  `/rename` in Claude or `:title` in claudio) replaces the generated one.
+  Leading issue keys become the session's tickets: `ACME-118 ACME-121
+  nightly ETL retries` has two. `:title` writes the title the way `/rename`
+  does, so `claude --resume` shows the same name.
+- **Artifacts** — `a` (or `:artifacts`) on a session lists the files Claude
+  created or edited in it, read from the transcript. Enter opens one with
+  your desktop's default application, `e` in `$EDITOR`.
+- **Conversation reader** — `v` (or `:view`) on a session shows its
+  conversation without opening it: what you typed, Claude's replies, each
+  tool call with the first lines of its result. `/` searches what was said,
+  `t` expands Claude's reasoning. Read-only; to answer, resume the session.
+- **Saved commands** — `:cmd` lists shell commands you saved, global or per
+  project, and runs the chosen one in a new terminal in the project's
+  directory. They live in `~/.config/claudio/commands.toml`.
+- **Handoff** — `:handoff <focus>` continues one part of a session's work
+  in a new session. The source session writes a note with only the context
+  that part needs; the new session starts in the same directory with the
+  note as its first message. Notes are kept in `~/.claude/handoffs/`.
+- **Window labels and focus** — every session claudio opens gets a window
+  title with the project, the session title and its tickets
+  (`acme-api · ACME-118 nightly ETL retries [1a2b3c4d]`). Enter on a
+  session that is already running takes you to that window instead of
+  refusing. Focus works on i3, sway, Hyprland and, through `xdotool`, any
+  X11 window manager.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -86,6 +119,20 @@ yay -S claudio-git
 ```
 
 This builds from the latest commit on `main`. `pacman -Rs claudio-git` to remove.
+
+### Debian / Ubuntu and Fedora / RHEL
+
+Download the package for your architecture from the
+[latest release](https://github.com/matiri132/claudio/releases/latest):
+
+```bash
+sudo apt install ./claudio_<version>_amd64.deb      # Debian, Ubuntu
+sudo dnf install ./claudio-<version>-1.x86_64.rpm   # Fedora, RHEL
+claudio init
+```
+
+A static binary (`claudio-linux-amd64`, `claudio-linux-arm64`) is published
+with each release for other distributions; `SHA256SUMS` lists the checksums.
 
 ### From source (any distro)
 
@@ -136,6 +183,12 @@ verbatim.
 | `:q`, `:quit`, `:exit` | Quit claudio |
 | `:rename <name>` | Cosmetic rename of the cursor's project group |
 | `:rename ""` | Clear the override and revert to the auto-detected name |
+| `:artifacts`, `:art` | Files Claude wrote or edited in the cursor's session (also `a`) |
+| `:view`, `:v` | Read the conversation of the cursor's session (also `v`) |
+| `:cmd` | Saved commands for the cursor's project; Enter runs one, `e` edits the file |
+| `:cmd add [-g] <name> :: <command>` | Save a command for this project (`-g`: global) |
+| `:handoff <focus>` | New session that continues `<focus>` from the cursor's session, with a focused note |
+| `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
 | `:move`, `:mv` | Open the directory picker for the cursor's session |
@@ -168,11 +221,26 @@ verbatim.
 [terminal]
 name = "alacritty"
 # command = "alacritty -e bash -c {cmd}"   # optional override
+# set_title = false                         # do not label session windows
 
 [claude]
 bin = "claude"
 limit_5h = 220000000     # tokens, used for the rate-limit gauge fallback
 limit_7d = 1000000000
+remote_control = true    # optional: start every session with Remote Control
+```
+
+With `remote_control = true` every session claudio opens is started with
+`--remote-control`, so it can be followed from claude.ai/code and the
+mobile app. It needs a claude.ai login (not an API key); see
+<https://code.claude.com/docs/en/remote-control>.
+
+Notifications use `notify-send`. To disable them or use another notifier:
+
+```toml
+[notify]
+enabled = false
+# command = ["/usr/bin/my-notifier", "--flag"]   # title and body are appended
 ```
 
 Run `claudio init` to generate it with sensible defaults. The terminal autodetect
@@ -197,6 +265,22 @@ groups = ["Clientes Craftech"]
 claudio rewrites this file on every metadata change. Hand-editing works but only
 fields documented above are read.
 
+### `~/.config/claudio/commands.toml`
+
+```toml
+[[command]]
+name = "sso login"
+run = "aws sso login --profile $AWS_PROFILE"
+
+[[command]]
+name = "plan"
+run = "terraform plan"
+project = "/home/foo/git/acme-infra"   # offered there and below
+```
+
+Commands run through your login shell in a new terminal, with claudio's
+environment. Refer to secrets by variable name; never write them here.
+
 ### Statusline hook
 
 `claudio init` writes a shell script to `~/.local/share/claudio/statusline.sh` and
@@ -209,6 +293,22 @@ points `statusLine.command` in `~/.claude/settings.json` at it. The script:
 
 `claudio statusline uninstall` restores the previous `statusLine` value (saved
 to `~/.config/claudio/statusline-backup.json` during install).
+
+### Status hooks
+
+`claudio init` (or `claudio hooks install`) writes
+`~/.local/share/claudio/status-hook.sh` and registers it in
+`~/.claude/settings.json` for six Claude Code hook events: `SessionStart`,
+`UserPromptSubmit`, `PostToolUse`, `Notification`, `Stop` and `SessionEnd`.
+The script writes one word per session to `~/.cache/claudio/status/<id>`;
+it prints nothing and always exits 0, so it cannot block or slow a session
+in any visible way. Only claudio's own entries are added and removed: hooks
+you already have, on those events or others, are left as they are.
+
+Sessions started before the hooks were installed report nothing until they
+are restarted. A session whose process is gone never shows a status, even
+if its last word was "working". `claudio hooks status` shows what is
+installed; `claudio hooks uninstall` removes it.
 
 ## Architecture
 
@@ -279,9 +379,13 @@ to `~/.config/claudio/statusline-backup.json` during install).
 - **`jq` is required by the statusline script.** Most modern Linux distros
   have it; the script fails silently if it's missing (Claude's statusline
   just won't render).
-- **Live sessions are refused for resume / delete / move.** Two `claude`
-  processes writing the same JSONL would corrupt the transcript. If you need
-  to act on a session, close it in Claude first.
+- **Live sessions are never resumed, deleted or moved.** Two `claude`
+  processes writing the same JSONL would corrupt the transcript. Enter on a
+  live session focuses its window; to delete or move it, close it first.
+- **Focusing needs a session opened from claudio.** The window is found by
+  a marker in its title. A session started by hand, a desktop without a
+  supported tool (GNOME on Wayland), or `set_title = false` fall back to a
+  message saying the session is running.
 - **Project path encoding is lossy.** A directory like
   `~/git/yalo/client-context-yalo` (literal hyphens) encodes to the same
   string format as a slash-separated path. claudio reads the real `cwd` from
@@ -311,6 +415,19 @@ make try PR=12 LEVEL=2      # ... against a copy of your real data
 make try PR=12 LEVEL=3      # ... against real data and the real claude (backs up first)
 make try PR=some/branch     # a branch on origin, before its PR exists
 make try PR=local           # same, for the current working tree
+```
+
+To see session status and notifications without the real `claude`, keep
+`make try` open and, from a second terminal, simulate a running session in
+its sandbox:
+
+```bash
+make sim E=start      # a fake claude starts in initech-web
+make sim E=working    # ◐
+make sim E=waiting    # !  and a desktop notification
+make sim E=done       # ✓  and a desktop notification
+make sim E=stop
+make sim E=where      # where the sandbox of the last make try is
 ```
 
 `make try` stores the binary under `~/.cache/claudio/pr/<PR>/` and never

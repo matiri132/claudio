@@ -74,7 +74,7 @@ func (v *SessionsView) FrameView(title, body string) string {
 func (v *SessionsView) FrameBodySize() (width, height int) {
 	chrome := 4 // breadcrumb + toast + status bar + footer
 	if v.bannerVisible() {
-		chrome += bannerHeight
+		chrome += bannerHeight()
 	}
 	return v.width, maxInt(3, v.height-chrome)
 }
@@ -170,6 +170,10 @@ func (v *SessionsView) renderBanner() string {
 		metricLabelStyle.Render("Sessions:") + " " +
 			metricValueStyle.Render(fmt.Sprintf("%d", countSessions(v.groups))),
 	}
+	for _, fn := range bannerMetrics {
+		label, value := fn()
+		metrics = append(metrics, metricLabelStyle.Render(fmt.Sprintf("%-9s", label))+" "+metricValueStyle.Render(value))
+	}
 
 	cheats := []string{
 		bannerTitleStyle.Render("Cheatsheet"),
@@ -192,9 +196,12 @@ func (v *SessionsView) renderBanner() string {
 	leftW := v.width * 30 / 100
 	centerW := v.width * 40 / 100
 	rightW := v.width - leftW - centerW
-	left := bannerBoxStyle.Width(leftW - 2).Render(strings.Join(metrics, "\n"))
-	center := bannerBoxStyle.Width(centerW - 2).Render(strings.Join(cheats, "\n"))
-	right := bannerBoxStyle.Width(rightW - 2).Render(strings.Join(logo, "\n"))
+	// The three boxes share one height, that of the metrics box, so their
+	// bottom borders line up whatever each one contains.
+	rows := bannerHeight() - 2
+	left := bannerBoxStyle.Width(leftW - 2).Height(rows).Render(strings.Join(metrics, "\n"))
+	center := bannerBoxStyle.Width(centerW - 2).Height(rows).Render(strings.Join(cheats, "\n"))
+	right := bannerBoxStyle.Width(rightW - 2).Height(rows).Render(strings.Join(logo, "\n"))
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, center, right)
 }
 
@@ -309,6 +316,11 @@ func (v *SessionsView) renderStatusBar() string {
 	default:
 		text = fmt.Sprintf("%d groups • %d sessions • %d live",
 			len(v.groups), countSessions(v.groups), countLive(v.groups))
+		for _, fn := range statusBarParts {
+			if part := fn(v.groups); part != "" {
+				text += " • " + part
+			}
+		}
 	}
 	base := lipgloss.NewStyle().Faint(true).Render(text)
 	// When the user has hidden the starred panel but starred sessions

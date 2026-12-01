@@ -3,8 +3,9 @@
 │ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
 │ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
 │ Live:     0                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
-│ Sessions: 3                                  ││   <:q>         quit                                          │╰──────────────────────────────────────────────╯
-╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯                                                
+│ Sessions: 3                                  ││   <:q>         quit                                          ││                                              │
+│ Today:    0 tok                              ││                                                              ││                                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
 claudio  ▸  :help
 ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                                                                                                                                                            │
@@ -27,6 +28,11 @@ claudio  ▸  :help
 │    :group delete N  delete user-group (with confirm)                                                                                                       │
 │    :starred         hide / show the ★ Starred panel                                                                                                        │
 │    :help            this help (same as ?)                                                                                                                  │
+│    :artifacts       files Claude wrote or edited in the session under the cursor                                                                           │
+│    :cmd             saved shell commands for this project (:cmd add [-g] <name> :: <command>)                                                              │
+│    :handoff <focus> continue one part of the cursor's session in a new session, with a focused note                                                        │
+│    :title <text>    set the session title (leading KEY-123 words become its tickets)                                                                       │
+│    :view            read the conversation of the session under the cursor (read-only)                                                                      │
 │    :q / :quit       exit claudio                                                                                                                           │
 │                                                                                                                                                            │
 │  KEYS                                                                                                                                                      │
@@ -43,6 +49,8 @@ claudio  ▸  :help
 │    Tab              autocomplete in command mode                                                                                                           │
 │    ?                this help                                                                                                                              │
 │    Ctrl+C           quit (safety)                                                                                                                          │
+│    a                artifacts of the session under the cursor                                                                                              │
+│    v                read the conversation of the session under the cursor                                                                                  │
 │                                                                                                                                                            │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 2 groups • 3 sessions • 0 live
