@@ -264,7 +264,7 @@ func tableInterior(termWidth, ncols int) int {
 func (v *SessionsView) tableViewportHeight() int {
 	chrome := 6 // mode header + toast + status + footer + safety
 	if v.bannerVisible() {
-		chrome += bannerHeight
+		chrome += bannerHeight()
 	}
 	if v.shouldBoxBody() {
 		chrome += 2 // body box top + bottom border

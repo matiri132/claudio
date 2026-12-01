@@ -124,6 +124,20 @@ func RegisterStatusBarPart(fn func(groups []domain.Group) string) {
 	statusBarParts = append(statusBarParts, fn)
 }
 
+// bannerMetrics are extra "Label: value" rows of the Claude box in the
+// banner, after the built-in ones. They are called on every render, so
+// they must only read values computed elsewhere.
+var bannerMetrics []func() (label, value string)
+
+// RegisterBannerMetric adds a row to the Claude box of the banner.
+func RegisterBannerMetric(fn func() (label, value string)) {
+	bannerMetrics = append(bannerMetrics, fn)
+}
+
+// bannerHeight is the number of screen rows the banner takes: the title,
+// the four built-in metrics, the registered ones and the two borders.
+func bannerHeight() int { return 7 + len(bannerMetrics) }
+
 // displayTitle is the title shown for a session everywhere in the UI: the
 // user's own title when there is one, otherwise the one Claude generated.
 func displayTitle(s domain.SessionSummary) string {

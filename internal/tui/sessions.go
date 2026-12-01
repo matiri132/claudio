@@ -799,7 +799,6 @@ func spinnerTickCmd() tea.Cmd {
 const (
 	bannerMinWidth  = 100
 	bannerMinHeight = 24
-	bannerHeight    = 7 // 5 content lines (title + 4 data) + 2 border lines
 )
 
 func loadSessionsCmd(owner map[string]string) tea.Cmd {
