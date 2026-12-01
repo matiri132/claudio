@@ -43,7 +43,14 @@ type NewConfig struct {
 type TerminalConfig struct {
 	Name    string `toml:"name"`
 	Command string `toml:"command,omitempty"`
+	// SetTitle labels the window of every session claudio opens with the
+	// project, the session title and a marker claudio uses to find the
+	// window again. Nil means "not set", which is on.
+	SetTitle *bool `toml:"set_title,omitempty"`
 }
+
+// LabelsWindows reports whether session windows get a title from claudio.
+func (t TerminalConfig) LabelsWindows() bool { return t.SetTitle == nil || *t.SetTitle }
 
 type ClaudeConfig struct {
 	Bin string `toml:"bin"`
