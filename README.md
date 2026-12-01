@@ -206,7 +206,13 @@ name = "alacritty"
 bin = "claude"
 limit_5h = 220000000     # tokens, used for the rate-limit gauge fallback
 limit_7d = 1000000000
+remote_control = true    # optional: start every session with Remote Control
 ```
+
+With `remote_control = true` every session claudio opens is started with
+`--remote-control`, so it can be followed from claude.ai/code and the
+mobile app. It needs a claude.ai login (not an API key); see
+<https://code.claude.com/docs/en/remote-control>.
 
 Notifications use `notify-send`. To disable them or use another notifier:
 

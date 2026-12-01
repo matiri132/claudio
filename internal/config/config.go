@@ -52,6 +52,11 @@ type ClaudeConfig struct {
 	// plan caps programmatically. Zero means "use defaults".
 	Limit5h int64 `toml:"limit_5h,omitempty"`
 	Limit7d int64 `toml:"limit_7d,omitempty"`
+	// RemoteControl starts every session claudio launches with Remote
+	// Control enabled, so it can be followed from claude.ai/code and the
+	// mobile app. Off by default: it needs a claude.ai login and, on Team
+	// and Enterprise plans, an owner to allow it.
+	RemoteControl bool `toml:"remote_control,omitempty"`
 }
 
 const (

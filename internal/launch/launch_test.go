@@ -154,3 +154,32 @@ func TestPromptFile(t *testing.T) {
 		t.Error("a missing prompt file must be an error, not a session without its first message")
 	}
 }
+
+func TestRemoteControlArgs(t *testing.T) {
+	cfg := config.Default()
+	cfg.Claude.RemoteControl = true
+	cases := []struct {
+		name string
+		o    Options
+		want []string
+	}{
+		{"resume: unnamed, Claude names it", Options{SessionID: "abc"}, []string{"--resume", "abc", "--remote-control"}},
+		{"new and titled: named after the title", Options{NewSessionID: "u-1", Name: "ACME-1 fix"},
+			[]string{"--session-id", "u-1", "--name", "ACME-1 fix", "--remote-control", "ACME-1 fix"}},
+		// The flag must come after the prompt: placed before, the prompt
+		// would be swallowed as the remote-control name.
+		{"new with a prompt", Options{NewSessionID: "u-1", InitialPrompt: "/init a b"},
+			[]string{"--session-id", "u-1", "/init a b", "--remote-control"}},
+		{"resume with a prompt", Options{SessionID: "abc", InitialPrompt: "go on", Name: "ignored on resume"},
+			[]string{"--resume", "abc", "go on", "--remote-control"}},
+	}
+	for _, c := range cases {
+		if got := Args(cfg, c.o); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: Args = %q, want %q", c.name, got, c.want)
+		}
+	}
+	cfg.Claude.RemoteControl = false
+	if got := Args(cfg, Options{SessionID: "abc"}); !reflect.DeepEqual(got, []string{"--resume", "abc"}) {
+		t.Errorf("off by default: Args = %q", got)
+	}
+}

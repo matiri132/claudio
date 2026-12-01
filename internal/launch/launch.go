@@ -56,9 +56,8 @@ func (o Options) Validate() error {
 }
 
 // Args returns the arguments passed to the claude binary, without the
-// binary itself. cfg is unused today; launch-time options that come from
-// the configuration are added here.
-func Args(_ config.Config, o Options) []string {
+// binary itself.
+func Args(cfg config.Config, o Options) []string {
 	var args []string
 	switch {
 	case o.SessionID != "":
@@ -71,6 +70,15 @@ func Args(_ config.Config, o Options) []string {
 	}
 	if o.InitialPrompt != "" {
 		args = append(args, o.InitialPrompt)
+	}
+	if cfg.Claude.RemoteControl {
+		// --remote-control takes an optional name, so whatever follows it
+		// would be read as that name. It goes last, after the prompt, where
+		// nothing can follow it but the name itself.
+		args = append(args, "--remote-control")
+		if o.SessionID == "" && o.Name != "" {
+			args = append(args, o.Name)
+		}
 	}
 	return args
 }
