@@ -1,0 +1,48 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # On pull_request the default ref is a merge commit; check out the
+          # PR head so the stamped sha matches what the reviewer sees.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Version
+        id: v
+        run: |
+          sha="$(git rev-parse --short HEAD)"
+          if [ -n "${{ github.event.pull_request.number }}" ]; then
+            echo "version=pr${{ github.event.pull_request.number }}-$sha" >> "$GITHUB_OUTPUT"
+            echo "artifact=claudio-pr${{ github.event.pull_request.number }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=main-$sha" >> "$GITHUB_OUTPUT"
+            echo "artifact=claudio-main" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build
+        run: go build ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race ./...
+      - name: Golden files unchanged
+        run: git diff --exit-code
+      - name: Build stamped binary
+        run: make build VERSION=${{ steps.v.outputs.version }}
+      - name: Smoke
+        run: scripts/smoke.sh ./claudio
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.v.outputs.artifact }}
+          path: claudio
+          if-no-files-found: error
+          retention-days: 14

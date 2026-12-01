@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/matiri132/claudio/internal/pathutil"
 )
 
 type Config struct {
@@ -61,12 +63,7 @@ func Path() string {
 	if v := os.Getenv("CLAUDIO_CONFIG"); v != "" {
 		return v
 	}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".config")
-	}
-	return filepath.Join(base, "claudio", "config.toml")
+	return filepath.Join(pathutil.ConfigDir(), "config.toml")
 }
 
 // Load reads the config file. Returns Default() and os.ErrNotExist if missing.

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/matiri132/claudio/internal/pathutil"
 )
 
 // Entry holds per-project user overrides. Only Name (cosmetic rename),
@@ -87,12 +89,7 @@ func Path() string {
 	if v := os.Getenv("CLAUDIO_METADATA"); v != "" {
 		return v
 	}
-	base := os.Getenv("XDG_CONFIG_HOME")
-	if base == "" {
-		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".config")
-	}
-	return filepath.Join(base, "claudio", "projects.toml")
+	return filepath.Join(pathutil.ConfigDir(), "projects.toml")
 }
 
 func Load() (*Store, error) {

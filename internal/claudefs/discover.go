@@ -4,14 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/matiri132/claudio/internal/pathutil"
 )
 
 func ProjectsRoot() string {
 	if v := os.Getenv("CLAUDIO_PROJECTS_ROOT"); v != "" {
 		return v
 	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude", "projects")
+	return filepath.Join(pathutil.ClaudeDir(), "projects")
 }
 
 func ListJSONLs(root string) ([]string, error) {
