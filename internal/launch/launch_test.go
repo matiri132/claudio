@@ -1,6 +1,7 @@
 package launch
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -182,4 +183,66 @@ func TestRemoteControlArgs(t *testing.T) {
 	if got := Args(cfg, Options{SessionID: "abc"}); !reflect.DeepEqual(got, []string{"--resume", "abc"}) {
 		t.Errorf("off by default: Args = %q", got)
 	}
+}
+
+type bufCloser struct{ strings.Builder }
+
+func (*bufCloser) Close() error { return nil }
+
+func TestWindowTitle(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "claude")
+	_ = os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755)
+	cfg := config.Default()
+	cfg.Claude.Bin = bin
+
+	o := Options{Cwd: dir, SessionID: "abc", WindowTitle: "acme-api · ACME-1 fix\x07\x1b]0;evil [1a2b3c4d]"}
+	if got, _, err := ParseRunArgs(RunArgs(o)[1:]); err != nil || got.WindowTitle != o.WindowTitle {
+		t.Fatalf("round trip lost the window title: %+v %v", got, err)
+	}
+	// Even if a caller cleared it from the environment, an inherited value
+	// is dropped and claudio's own is what remains.
+	p, err := NewPlan(cfg, o, []string{"PATH=/usr/bin", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Title != "acme-api · ACME-1 fix]0;evil [1a2b3c4d]" {
+		t.Errorf("Title = %q", p.Title)
+	}
+	n := 0
+	for _, kv := range p.Env {
+		if strings.HasPrefix(kv, "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=") {
+			n++
+			if kv != "CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1" {
+				t.Errorf("env has %q", kv)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("the variable appears %d times in the environment, want once", n)
+	}
+	desc := p.Describe()
+	if !strings.Contains(desc, "env-set: CLAUDE_CODE_DISABLE_TERMINAL_TITLE\n") || !strings.Contains(desc, "title: acme-api · ACME-1 fix") {
+		t.Errorf("Describe:\n%s", desc)
+	}
+
+	saved := titleOut
+	t.Cleanup(func() { titleOut = saved })
+	var out bufCloser
+	titleOut = func() (io.WriteCloser, error) { return &out, nil }
+	p.writeTitle()
+	if got := out.String(); got != "\x1b]2;acme-api · ACME-1 fix]0;evil [1a2b3c4d]\x07" {
+		t.Errorf("written to the terminal: %q", got)
+	}
+
+	// Without a title nothing is written and Claude keeps its own.
+	plain, _ := NewPlan(cfg, Options{Cwd: dir, SessionID: "abc"}, []string{"PATH=/usr/bin"})
+	out.Reset()
+	plain.writeTitle()
+	if out.String() != "" || len(plain.EnvSet) != 0 || strings.Contains(plain.Describe(), "title:") {
+		t.Errorf("untitled launch touched the title: %q %v", out.String(), plain.EnvSet)
+	}
+	// No controlling terminal: not an error.
+	titleOut = func() (io.WriteCloser, error) { return nil, os.ErrNotExist }
+	p.writeTitle()
 }

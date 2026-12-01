@@ -15,6 +15,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"sort"
@@ -22,6 +23,7 @@ import (
 	"syscall"
 
 	"github.com/matiri132/claudio/internal/config"
+	"github.com/matiri132/claudio/internal/windowfocus"
 )
 
 // Options describes one launch of the Claude CLI.
@@ -42,6 +44,9 @@ type Options struct {
 	// `claudio run` reads it, deletes it and uses its content as
 	// InitialPrompt. Ignored when InitialPrompt is set.
 	PromptFile string
+	// WindowTitle, when set, becomes the title of the terminal window and
+	// stops Claude Code from replacing it with its own.
+	WindowTitle string
 }
 
 // Validate reports the first problem that would make the launch fail.
@@ -154,6 +159,9 @@ func RunArgs(o Options) []string {
 	if o.PromptFile != "" {
 		args = append(args, "--prompt-file", o.PromptFile)
 	}
+	if o.WindowTitle != "" {
+		args = append(args, "--window-title", o.WindowTitle)
+	}
 	return args
 }
 
@@ -179,6 +187,8 @@ func ParseRunArgs(args []string) (o Options, dryRun bool, err error) {
 			dst = &o.InitialPrompt
 		case "--prompt-file":
 			dst = &o.PromptFile
+		case "--window-title":
+			dst = &o.WindowTitle
 		default:
 			return o, dryRun, fmt.Errorf("unknown flag %q", a)
 		}
@@ -198,12 +208,18 @@ func ParseRunArgs(args []string) (o Options, dryRun bool, err error) {
 
 // Plan is everything `claudio run` is about to do.
 type Plan struct {
-	Bin        string   // resolved claude binary
+	Bin        string // resolved claude binary
 	Cwd        string
 	Args       []string // arguments after the binary
 	Env        []string // environment of the new process
 	EnvRemoved []string // names dropped from the inherited environment
+	EnvSet     []string // names claudio adds to the environment
+	Title      string   // terminal window title to set before starting, or ""
 }
+
+// disableTitleVar tells Claude Code not to write its own window title.
+// Without it the label claudio sets is replaced as soon as claude starts.
+const disableTitleVar = "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"
 
 // NewPlan resolves the binary, the arguments and the environment.
 func NewPlan(cfg config.Config, o Options, environ []string) (Plan, error) {
@@ -228,7 +244,13 @@ func NewPlan(cfg config.Config, o Options, environ []string) (Plan, error) {
 		_ = os.Remove(o.PromptFile)
 	}
 	env, removed := CleanEnv(environ)
-	return Plan{Bin: resolved, Cwd: o.Cwd, Args: Args(cfg, o), Env: env, EnvRemoved: removed}, nil
+	p := Plan{Bin: resolved, Cwd: o.Cwd, Args: Args(cfg, o), Env: env, EnvRemoved: removed}
+	if title := windowfocus.Sanitize(o.WindowTitle); title != "" {
+		p.Title = title
+		p.Env = append(p.Env, disableTitleVar+"=1")
+		p.EnvSet = append(p.EnvSet, disableTitleVar)
+	}
+	return p, nil
 }
 
 // Describe renders the plan for `claudio run --dry-run`. Environment
@@ -243,13 +265,39 @@ func (p Plan) Describe() string {
 	for _, n := range p.EnvRemoved {
 		fmt.Fprintf(&b, "env-removed: %s\n", n)
 	}
+	for _, n := range p.EnvSet {
+		fmt.Fprintf(&b, "env-set: %s\n", n)
+	}
+	if p.Title != "" {
+		fmt.Fprintf(&b, "title: %s\n", p.Title)
+	}
 	return b.String()
 }
+
+// titleOut is where the window title sequence is written: the controlling
+// terminal, so it reaches the window even if stdout is redirected.
+// Replaced in tests.
+var titleOut = func() (io.WriteCloser, error) { return os.OpenFile("/dev/tty", os.O_WRONLY, 0) }
 
 // Exec replaces the current process with claude. It only returns on error.
 func (p Plan) Exec() error {
 	if err := os.Chdir(p.Cwd); err != nil {
 		return err
 	}
+	p.writeTitle()
 	return syscall.Exec(p.Bin, append([]string{p.Bin}, p.Args...), p.Env)
+}
+
+// writeTitle labels the terminal window. A missing terminal is not an
+// error: the session must start either way.
+func (p Plan) writeTitle() {
+	if p.Title == "" {
+		return
+	}
+	w, err := titleOut()
+	if err != nil {
+		return
+	}
+	defer w.Close()
+	_, _ = io.WriteString(w, windowfocus.TitleSequence(p.Title))
 }

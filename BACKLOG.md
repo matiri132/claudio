@@ -51,25 +51,16 @@ Larger work items, often touching multiple packages.
   for cleaning up exploratory child sessions that have been folded
   into a parent context. See conversation 2026-05-19 for the manual
   jq + claude -p workflow this would automate.
-- **Focus the existing terminal window when Enter is pressed on a live
-  session** — instead of the current "refusing to resume" warning, find
-  the window that owns the running claude process and bring it to the
-  front. New package `internal/windowfocus` with a `Focuser` interface
-  and detection that walks tools in order:
-    1. `wmctrl` (X11 native + XWayland — covers ~85% of cases including
-       most terminal emulators under Wayland that still use XWayland)
-    2. `xdotool` (same coverage, alternative)
-    3. `hyprctl dispatch focuswindow address:0x<id>` (Hyprland native)
-    4. `swaymsg [con_id=<id>] focus` (sway native)
-    5. `kdotool` / `qdbus` to KWin (KDE Wayland)
-  PID-walk gotcha: `s.LivePID` is the claude (node) process, but the
-  window belongs to the terminal emulator two or three levels up
-  (claude → bash → terminator/alacritty/etc.). The implementation
-  walks `/proc/<pid>/status` PPid until it finds a PID that owns a
-  window. Fallback to today's refuse-warning if no focuser is
-  available or the walk doesn't find a match (e.g. GNOME-Wayland
-  pure with no extension installed). See conversation 2026-05-22 for
-  the full feasibility analysis and tool matrix.
+- **Focus the window of a session that was not opened from claudio** —
+  Enter on a running session focuses its window by the marker claudio puts
+  in the window title, so a session started by hand with `claude` cannot
+  be found. Ideas: walk `/proc/<pid>/status` PPid up to the terminal
+  emulator and match its windows (ambiguous for single-process emulators
+  such as terminator), or a SessionStart hook that sets the title.
+- **Follow title changes in the window label** — the label is written when
+  the window opens; a later `:title` or `/rename` does not update it.
+- **Select the right tab** — when a session lives in a tab that is not the
+  active one, focusing raises the window but does not switch tabs.
 - **`:new` templates — behavior-oriented project bootstraps**
   Instead of always seeding a minimal CLAUDE.md, let the user pick a
   template at the name prompt (`Ctrl+T` opens a floating picker). Each

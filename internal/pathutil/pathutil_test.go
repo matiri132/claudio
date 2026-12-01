@@ -44,7 +44,7 @@ func TestDirsHonorXDG(t *testing.T) {
 // XDG lookup elsewhere would silently read or write the real user data.
 func TestNoDirectHomeLookups(t *testing.T) {
 	root := filepath.Join("..", "..")
-	forbidden := regexp.MustCompile(`os\.UserHomeDir\(|os\.UserConfigDir\(|os\.UserCacheDir\(|Getenv\("(HOME|XDG_[A-Z_]+)"\)`)
+	forbidden := regexp.MustCompile(`os\.UserHomeDir\(|os\.UserConfigDir\(|os\.UserCacheDir\(|Getenv\("(HOME|XDG_(CONFIG|CACHE|DATA|STATE)_HOME|XDG_RUNTIME_DIR)"\)`)
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

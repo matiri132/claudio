@@ -28,10 +28,10 @@ type viewOverlay struct {
 
 	showThinking bool
 	lines        []conversation.Line
-	linesWidth   int // width the lines were rendered for; 0 = stale
-	top          int // index of the first visible line
+	linesWidth   int  // width the lines were rendered for; 0 = stale
+	top          int  // index of the first visible line
 	atEnd        bool // stick to the end until the user scrolls up
-	bodyRows     int // rows available for text at the last render
+	bodyRows     int  // rows available for text at the last render
 
 	searching bool   // typing a query
 	query     string // being typed, or the active one
