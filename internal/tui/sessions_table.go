@@ -70,6 +70,12 @@ func (v *SessionsView) rebuildTable() {
 	}
 	v.lastBuiltMode = v.mode
 	v.restoreCursor()
+	// The table is created before the first load, when it has no rows, and
+	// bubbles clamps the cursor to -1 in that state. Without this, Enter and
+	// d are ignored on a fresh start until the cursor is moved by hand.
+	if v.table.Cursor() < 0 && len(v.table.Rows()) > 0 {
+		v.table.SetCursor(0)
+	}
 }
 
 func columnLayoutKey(m viewMode) int {
