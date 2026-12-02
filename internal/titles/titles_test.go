@@ -175,3 +175,49 @@ func TestRejections(t *testing.T) {
 		t.Error("path-like ids must read as empty")
 	}
 }
+
+func TestTicketEditing(t *testing.T) {
+	const title = "ACME-118 ACME-121 nightly ETL retries"
+
+	if got := WithAdded(title, "OPS-7", "ACME-118"); got != "ACME-118 ACME-121 OPS-7 nightly ETL retries" {
+		t.Errorf("WithAdded = %q (an existing key must not be duplicated)", got)
+	}
+	if got := WithAdded("nightly ETL retries", "OPS-7"); got != "OPS-7 nightly ETL retries" {
+		t.Errorf("WithAdded on a title without tickets = %q", got)
+	}
+	if got := WithAdded("", "OPS-7"); got != "OPS-7" {
+		t.Errorf("WithAdded on an empty title = %q", got)
+	}
+
+	got, missing := WithRemoved(title, "ACME-118", "NOPE-1")
+	if got != "ACME-121 nightly ETL retries" || !reflect.DeepEqual(missing, []string{"NOPE-1"}) {
+		t.Errorf("WithRemoved = %q, missing %v", got, missing)
+	}
+	if got, _ := WithRemoved(title, "ACME-118", "ACME-121"); got != "nightly ETL retries" {
+		t.Errorf("removing every ticket = %q", got)
+	}
+	// A key mentioned in the summary is text, not a ticket: it stays.
+	if got, missing := WithRemoved("ACME-1 follow-up of OPS-7", "OPS-7"); got != "ACME-1 follow-up of OPS-7" || len(missing) != 1 {
+		t.Errorf("key inside the summary: %q %v", got, missing)
+	}
+
+	if got := WithMain(title, "ACME-121"); got != "ACME-121 ACME-118 nightly ETL retries" {
+		t.Errorf("WithMain (existing) = %q", got)
+	}
+	if got := WithMain(title, "OPS-7"); got != "OPS-7 ACME-118 ACME-121 nightly ETL retries" {
+		t.Errorf("WithMain (new) = %q", got)
+	}
+	if got := WithMain(title, "ACME-118"); got != title {
+		t.Errorf("WithMain (already main) = %q", got)
+	}
+
+	if !IsTicket("ACME-118") || IsTicket("acme-118") || IsTicket("ACME118") || IsTicket("") {
+		t.Error("IsTicket")
+	}
+	if NormalizeKey(" acme-118 ") != "ACME-118" {
+		t.Error("NormalizeKey")
+	}
+	if Format(nil, "  a   b ") != "a b" || Format([]string{"A-1"}, "") != "A-1" {
+		t.Error("Format")
+	}
+}

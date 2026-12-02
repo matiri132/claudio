@@ -17,6 +17,7 @@ import (
 	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/terminal"
+	"github.com/matiri132/claudio/internal/titles"
 )
 
 // :handoff <focus> — continue one part of a session's work in a new
@@ -96,18 +97,24 @@ func init() {
 
 	RegisterCommand(Command{
 		Names: []string{"handoff"},
-		Usage: ":handoff <focus>",
-		Help:  "continue one part of the cursor's session in a new session, with a focused note",
+		Usage: ":handoff [KEY.. ::] <focus>",
+		Help:  "continue one part of the cursor's session in a new session; KEY.. :: picks its tickets",
 		Run: func(a *App, rest string) tea.Cmd {
 			s := a.Sessions().CursorSession()
 			if s == nil {
 				a.Sessions().Warn(":handoff needs a session under the cursor (open a project first)")
 				return nil
 			}
-			focus := strings.TrimSpace(rest)
+			tickets, focus, chosen := parseHandoffArgs(rest)
 			if focus == "" {
-				a.Sessions().Warn(":handoff <what the new session will work on>")
+				a.Sessions().Warn(":handoff [KEY.. ::] <what the new session will work on>")
 				return nil
+			}
+			src := *s
+			if chosen {
+				// The new session is about these tickets only, whatever
+				// the source session carries.
+				src.Tickets = tickets
 			}
 			// Same rule as resume, move and delete: claudio does not start
 			// a second claude process on a session that is running.
@@ -116,7 +123,31 @@ func init() {
 				return nil
 			}
 			a.Sessions().Info("asking the session for a handoff note; the new session opens when it is ready")
-			return startHandoff(a.Config(), *s, focus)
+			return startHandoff(a.Config(), src, focus)
 		},
 	})
+}
+
+// parseHandoffArgs reads ":handoff" arguments. "KEY [KEY..] :: focus"
+// chooses the tickets of the new session, and ":: focus" gives it none;
+// chosen is true in both cases. Without that prefix the whole text is the
+// focus and the new session inherits every ticket of the source.
+//
+// The left side counts as a ticket list only when every word in it is an
+// issue key, so a focus that happens to contain "::" is left alone.
+func parseHandoffArgs(rest string) (tickets []string, focus string, chosen bool) {
+	rest = strings.TrimSpace(rest)
+	left, right, found := strings.Cut(rest, "::")
+	if !found {
+		return nil, rest, false
+	}
+	var keys []string
+	for _, w := range strings.Fields(left) {
+		k := titles.NormalizeKey(w)
+		if !titles.IsTicket(k) {
+			return nil, rest, false
+		}
+		keys = append(keys, k)
+	}
+	return keys, strings.TrimSpace(right), true
 }

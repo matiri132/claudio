@@ -295,6 +295,7 @@ func detailColumns(termWidth int) []table.Column {
 		{Title: " ", Width: 2},
 		{Title: "PROJECT", Width: 18},
 		{Title: "WORKING DIR", Width: 28},
+		{Title: "TICKET", Width: ticketColWidth},
 		{Title: "TITLE", Width: 32},
 		{Title: "MODEL", Width: 16},
 		{Title: "CTX", Width: 5},
@@ -302,7 +303,7 @@ func detailColumns(termWidth int) []table.Column {
 		{Title: "TOKENS", Width: 10},
 		{Title: "LAST", Width: 8},
 	}
-	return scaleCols(base, tableInterior(termWidth, len(base)), []int{1, 2, 3}, []int{10, 15, 20})
+	return scaleCols(base, tableInterior(termWidth, len(base)), []int{1, 2, 4}, []int{10, 15, 20})
 }
 
 func detailRows(ss []domain.SessionSummary) []table.Row {
@@ -317,7 +318,8 @@ func detailRows(ss []domain.SessionSummary) []table.Row {
 			marker,
 			truncate(pathutil.FriendlyName(s.DisplayPath()), 17),
 			truncate(pathutil.Display(s.DisplayPath()), 27),
-			truncate(displayTitle(s), 31),
+			ticketCell(s),
+			truncate(titleCell(s), 31),
 			truncate(shortModel(s.Model), 15),
 			ctx,
 			fmt.Sprintf("%d", s.Turns),

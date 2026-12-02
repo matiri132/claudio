@@ -62,7 +62,9 @@ way to resume any of them in a fresh terminal.
   `/rename` in Claude or `:title` in claudio) replaces the generated one.
   Leading issue keys become the session's tickets: `ACME-118 ACME-121
   nightly ETL retries` has two. `:title` writes the title the way `/rename`
-  does, so `claude --resume` shows the same name.
+  does, so `claude --resume` shows the same name. The session list has a
+  `TICKET` column with the main ticket (and `+N` for the rest), and
+  `:ticket add | rm | main` edits them without retyping the title.
 - **Artifacts** — `a` (or `:artifacts`) on a session lists the files Claude
   created or edited in it, read from the transcript. Enter opens one with
   your desktop's default application, `e` in `$EDITOR`.
@@ -188,6 +190,9 @@ verbatim.
 | `:cmd` | Saved commands for the cursor's project; Enter runs one, `e` edits the file |
 | `:cmd add [-g] <name> :: <command>` | Save a command for this project (`-g`: global) |
 | `:handoff <focus>` | New session that continues `<focus>` from the cursor's session, with a focused note |
+| `:handoff KEY.. :: <focus>` | Same, and the new session carries only those tickets (`:: <focus>` for none) |
+| `:ticket` | Show the tickets of the cursor's session |
+| `:ticket add KEY..` / `rm KEY..` / `main KEY` | Add or remove tickets, or make one the main ticket, keeping the summary |
 | `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
