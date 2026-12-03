@@ -1,0 +1,257 @@
+package wm
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/matiri132/claudio/internal/pathutil"
+)
+
+// ipc talks to i3 or sway, which share the command language and the JSON
+// replies of their IPC.
+type ipc struct {
+	env  Env
+	name string // shown to the user
+	tool string // i3-msg or swaymsg
+	// byRole: windows can be matched by WM_WINDOW_ROLE (X11 only).
+	byRole bool
+}
+
+func (c ipc) Name() string { return c.name }
+
+// quote makes s an i3 quoted string: backslashes and double quotes escaped.
+func quote(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
+// exact is a regular expression that matches s and nothing else.
+func exact(s string) string { return "^" + regexp.QuoteMeta(s) + "$" }
+
+// command runs one i3 command and reports whether i3 said it succeeded.
+// The tools exit 0 even when a command fails; success is in the JSON reply.
+func (c ipc) command(cmd string) bool {
+	out, _ := c.env.Run(c.tool, cmd)
+	return strings.Contains(out, `"success":true`) || strings.Contains(out, `"success": true`)
+}
+
+// Focus matches by role first, which is set when the window is created and
+// never changes, and by the title marker second, for windows opened by an
+// emulator that cannot set a role.
+func (c ipc) Focus(w WindowID) error {
+	if c.byRole && w.Role != "" && c.command(`[window_role=`+quote(exact(w.Role))+`] focus`) {
+		return nil
+	}
+	if w.Marker != "" && c.command(`[title=`+quote(regexp.QuoteMeta(w.Marker))+`] focus`) {
+		return nil
+	}
+	return ErrNotFound
+}
+
+type swayManager struct{ ipc }
+
+// i3Manager adds layouts: i3 can rebuild a workspace from a layout file
+// whose empty containers wait for ("swallow") windows matching criteria.
+type i3Manager struct{ ipc }
+
+var _ LayoutManager = (*i3Manager)(nil)
+
+type i3Node struct {
+	Type    string   `json:"type"`
+	Name    string   `json:"name"`
+	Layout  string   `json:"layout"`
+	Percent *float64 `json:"percent"`
+	Window  *int64   `json:"window"`
+	Props   *struct {
+		Role string `json:"window_role"`
+	} `json:"window_properties"`
+	Nodes []i3Node `json:"nodes"`
+}
+
+var i3Splits = map[string]string{"splith": "h", "splitv": "v", "tabbed": "tabbed", "stacked": "stacked"}
+
+func (m *i3Manager) tree() (i3Node, error) {
+	out, err := m.env.Run(m.tool, "-t", "get_tree")
+	if err != nil {
+		return i3Node{}, fmt.Errorf("%s -t get_tree: %w", m.tool, err)
+	}
+	var root i3Node
+	if err := json.Unmarshal([]byte(out), &root); err != nil {
+		return i3Node{}, fmt.Errorf("%s -t get_tree: %w", m.tool, err)
+	}
+	return root, nil
+}
+
+// Snapshot walks the live tree. Floating windows are not part of a tiling
+// layout and are left out; they reopen tiled.
+func (m *i3Manager) Snapshot(windows []WindowID) ([]Layout, error) {
+	want := map[string]bool{}
+	for _, w := range windows {
+		if w.Role != "" {
+			want[w.Role] = true
+		}
+	}
+	if len(want) == 0 {
+		return nil, nil
+	}
+	root, err := m.tree()
+	if err != nil {
+		return nil, err
+	}
+	var layouts []Layout
+	var findWorkspaces func(n i3Node)
+	findWorkspaces = func(n i3Node) {
+		if n.Type == "workspace" {
+			if node, ok := convert(n, want); ok {
+				// The workspace itself is the root: it always takes the
+				// whole screen and keeps its own split direction.
+				if node.Window != "" {
+					node = Node{Split: i3Splits[n.Layout], Children: []Node{node}}
+				}
+				node.Percent = 1
+				layouts = append(layouts, Layout{Workspace: n.Name, Root: node})
+			}
+			return
+		}
+		for _, c := range n.Nodes {
+			findWorkspaces(c)
+		}
+	}
+	findWorkspaces(root)
+	return layouts, nil
+}
+
+// convert keeps the wanted windows and the splits that contain them. A
+// split left with one child is replaced by that child, which takes the
+// split's share of its parent.
+func convert(n i3Node, want map[string]bool) (Node, bool) {
+	pct := 0.0
+	if n.Percent != nil {
+		pct = *n.Percent
+	}
+	if n.Window != nil {
+		if n.Props == nil || !want[n.Props.Role] {
+			return Node{}, false
+		}
+		return Node{Percent: pct, Window: n.Props.Role}, true
+	}
+	var kids []Node
+	for _, c := range n.Nodes {
+		if k, ok := convert(c, want); ok {
+			kids = append(kids, k)
+		}
+	}
+	switch len(kids) {
+	case 0:
+		return Node{}, false
+	case 1:
+		kids[0].Percent = pct
+		return kids[0], true
+	}
+	split, known := i3Splits[n.Layout]
+	if !known {
+		split = "h"
+	}
+	return Node{Split: split, Percent: pct, Children: kids}, true
+}
+
+// appendLayout is the i3 layout file for a Node: containers with their
+// layout and percentage, and windows replaced by empty containers that
+// swallow the window with the same role.
+func appendLayout(n Node) map[string]any {
+	out := map[string]any{"type": "con"}
+	if n.Percent > 0 {
+		out["percent"] = n.Percent
+	}
+	if n.Window != "" {
+		out["swallows"] = []map[string]string{{"window_role": exact(n.Window)}}
+		return out
+	}
+	for k, v := range i3Splits {
+		if v == n.Split {
+			out["layout"] = k
+		}
+	}
+	var kids []map[string]any
+	for _, c := range n.Children {
+		kids = append(kids, appendLayout(c))
+	}
+	out["nodes"] = kids
+	return out
+}
+
+// freeWorkspace returns name, or name:2, name:3… when a workspace with that
+// name already exists. i3 lists only workspaces that hold windows or are on
+// screen, so a name that is not listed is empty.
+func (m *i3Manager) freeWorkspace(name string) (string, error) {
+	out, err := m.env.Run(m.tool, "-t", "get_workspaces")
+	if err != nil {
+		return "", fmt.Errorf("%s -t get_workspaces: %w", m.tool, err)
+	}
+	var list []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		return "", fmt.Errorf("%s -t get_workspaces: %w", m.tool, err)
+	}
+	used := map[string]bool{}
+	for _, w := range list {
+		used[w.Name] = true
+	}
+	if !used[name] {
+		return name, nil
+	}
+	for i := 2; i < 100; i++ {
+		if c := fmt.Sprintf("%s:%d", name, i); !used[c] {
+			return c, nil
+		}
+	}
+	return "", fmt.Errorf("no free workspace name for %q", name)
+}
+
+// layoutDir holds the layout file while i3 reads it. It is under claudio's
+// cache and not the system temp dir: i3 must be able to open the path.
+func layoutDir() string { return filepath.Join(pathutil.CacheDir(), "wm") }
+
+func (m *i3Manager) Restore(l Layout, name string) (string, error) {
+	if len(l.Windows()) == 0 {
+		return "", fmt.Errorf("layout of %q has no windows", l.Workspace)
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = l.Workspace
+	}
+	ws, err := m.freeWorkspace(name)
+	if err != nil {
+		return "", err
+	}
+	data, err := json.MarshalIndent(appendLayout(l.Root), "", " ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(layoutDir(), 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(layoutDir(), "layout-*.json")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		return "", err
+	}
+	if !m.command("workspace " + quote(ws)) {
+		return "", fmt.Errorf("could not switch to workspace %q", ws)
+	}
+	if !m.command("append_layout " + quote(f.Name())) {
+		return "", fmt.Errorf("i3 rejected the layout for workspace %q", ws)
+	}
+	return ws, nil
+}

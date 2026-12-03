@@ -270,6 +270,22 @@ groups = ["Clientes Craftech"]
 claudio rewrites this file on every metadata change. Hand-editing works but only
 fields documented above are read.
 
+### Window identity
+
+Every session window claudio opens gets a `WM_WINDOW_ROLE` of
+`claudio-<session id>` from the terminal emulator, so the window manager
+can find it from the moment it appears. Supported emulators: terminator
+(`-r`). With `[terminal] command = "..."`, put `{role}` where your emulator
+takes a role or class option. Windows without a role are still found by the
+marker in their title.
+
+```bash
+claudio wm                              # detected window manager and capabilities
+claudio wm focus <session id>           # bring a session window to the front
+claudio wm snapshot <id> <id> > l.json  # layout of the workspaces holding them
+claudio wm restore l.json my-board      # empty workspace prepared with that layout
+```
+
 ### `~/.config/claudio/commands.toml`
 
 ```toml
@@ -384,6 +400,10 @@ installed; `claudio hooks uninstall` removes it.
 - **`jq` is required by the statusline script.** Most modern Linux distros
   have it; the script fails silently if it's missing (Claude's statusline
   just won't render).
+- **Window managers.** Focusing and arranging session windows goes through
+  `internal/wm`. i3 can focus and save / restore layouts; sway, Hyprland
+  and other X11 window managers (through `xdotool`) can focus.
+  `claudio wm` shows what was detected on your desktop.
 - **Live sessions are never resumed, deleted or moved.** Two `claude`
   processes writing the same JSONL would corrupt the transcript. Enter on a
   live session focuses its window; to delete or move it, close it first.

@@ -1,0 +1,41 @@
+{
+ "layout": "splith",
+ "nodes": [
+  {
+   "percent": 0.3,
+   "swallows": [
+    {
+     "window_role": "^claudio-aaaaaaaa-0000-4000-8000-000000000001$"
+    }
+   ],
+   "type": "con"
+  },
+  {
+   "layout": "splitv",
+   "nodes": [
+    {
+     "percent": 0.3,
+     "swallows": [
+      {
+       "window_role": "^claudio-bbbbbbbb-0000-4000-8000-000000000002$"
+      }
+     ],
+     "type": "con"
+    },
+    {
+     "percent": 0.7,
+     "swallows": [
+      {
+       "window_role": "^claudio-cccccccc-0000-4000-8000-000000000003$"
+      }
+     ],
+     "type": "con"
+    }
+   ],
+   "percent": 0.7,
+   "type": "con"
+  }
+ ],
+ "percent": 1,
+ "type": "con"
+}

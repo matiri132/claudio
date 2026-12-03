@@ -75,3 +75,13 @@ keys are preserved and writes are atomic.
   `internal/tui/snapshot_test.go` render a screen and compare it with a
   golden file. Regenerate with `go test ./... -update` and read the diff.
 - Fixtures and examples use fictional names only.
+
+## Window managers — `internal/wm`
+
+Nothing outside `internal/wm` talks to a window manager. `wm.Detect` returns
+a `Manager` (focus); optional capabilities are separate interfaces
+(`LayoutManager` for saving and restoring a workspace layout) that callers
+type-assert. To support another window manager, add a type that implements
+`Manager`, and the capabilities it can provide, and a case in `Detect`.
+Windows are identified by `wm.WindowID` (role and title marker); layouts are
+`wm.Layout`, claudio's own tree, translated by each implementation.

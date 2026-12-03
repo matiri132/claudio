@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 	"github.com/matiri132/claudio/internal/statusline"
 	"github.com/matiri132/claudio/internal/terminal"
 	"github.com/matiri132/claudio/internal/tui"
+	"github.com/matiri132/claudio/internal/wm"
 )
 
 // buildRegistry assembles the multi-backend registry. Today only the
@@ -63,6 +65,12 @@ func main() {
 			}
 			if err := runStatusline(sub); err != nil {
 				fmt.Fprintln(os.Stderr, "claudio statusline:", err)
+				os.Exit(1)
+			}
+			return
+		case "wm":
+			if err := runWM(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "claudio wm:", err)
 				os.Exit(1)
 			}
 			return
@@ -192,6 +200,97 @@ func runRun(args []string) error {
 	return plan.Exec()
 }
 
+// runWM exposes the window manager layer, to check what claudio can do on
+// this desktop and to try focus and layouts without the TUI.
+func runWM(args []string) error {
+	m := wm.Detect(wm.SystemEnv())
+	sub := "status"
+	if len(args) > 0 {
+		sub, args = args[0], args[1:]
+	}
+	windows := func() ([]wm.WindowID, error) {
+		if len(args) == 0 {
+			return nil, errors.New("give one or more session ids or window roles")
+		}
+		var ids []wm.WindowID
+		for _, a := range args {
+			ids = append(ids, wm.ParseWindowArg(a))
+		}
+		return ids, nil
+	}
+	switch sub {
+	case "status":
+		fmt.Printf("window manager: %s\n", m.Name())
+		if caps := wm.Capabilities(m); len(caps) > 0 {
+			fmt.Printf("capabilities: %s\n", strings.Join(caps, ", "))
+		} else {
+			fmt.Println("capabilities: none (session windows cannot be focused or arranged)")
+		}
+		return nil
+	case "focus":
+		ids, err := windows()
+		if err != nil {
+			return err
+		}
+		return m.Focus(ids[0])
+	case "snapshot":
+		lm, ok := m.(wm.LayoutManager)
+		if !ok {
+			return fmt.Errorf("%s cannot save layouts", m.Name())
+		}
+		ids, err := windows()
+		if err != nil {
+			return err
+		}
+		layouts, err := lm.Snapshot(ids)
+		if err != nil {
+			return err
+		}
+		if len(layouts) == 0 {
+			fmt.Fprintln(os.Stderr, "no tiled window found with those ids or roles")
+			layouts = []wm.Layout{}
+		}
+		out, err := json.MarshalIndent(layouts, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(out))
+		return nil
+	case "restore":
+		lm, ok := m.(wm.LayoutManager)
+		if !ok {
+			return fmt.Errorf("%s cannot restore layouts", m.Name())
+		}
+		if len(args) == 0 {
+			return errors.New("restore <layout file> [workspace name]")
+		}
+		data, err := os.ReadFile(args[0])
+		if err != nil {
+			return err
+		}
+		var layouts []wm.Layout
+		if err := json.Unmarshal(data, &layouts); err != nil {
+			return fmt.Errorf("%s: %w", args[0], err)
+		}
+		for i, l := range layouts {
+			name := l.Workspace
+			if len(args) > 1 {
+				name = args[1]
+				if i > 0 {
+					name = fmt.Sprintf("%s:%d", args[1], i+1)
+				}
+			}
+			ws, err := lm.Restore(l, name)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("workspace %q ready for: %s\n", ws, strings.Join(l.Windows(), " "))
+		}
+		return nil
+	}
+	return fmt.Errorf("unknown subcommand %q; use status / focus / snapshot / restore", sub)
+}
+
 // runHooks manages the session-status hooks in Claude's settings.
 func runHooks(sub string) error {
 	switch sub {
@@ -276,6 +375,10 @@ Usage:
   claudio statusline install  wire claudio's statusline into Claude (real rate-limit %)
   claudio statusline uninstall  restore the previous statusline
   claudio statusline status   show install state + last cached data
+  claudio wm [status]          window manager claudio detected and what it can do
+  claudio wm focus <id|role>   bring a session window to the front
+  claudio wm snapshot <id|role>...      print the layout of the workspaces holding those windows (JSON)
+  claudio wm restore <file> [workspace] switch to an empty workspace prepared with a saved layout
   claudio hooks install       report working / waiting / done per session (adds hooks to Claude's settings)
   claudio hooks uninstall     remove those hooks
   claudio hooks status        show install state and how many sessions are reporting

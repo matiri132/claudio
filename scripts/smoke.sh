@@ -106,6 +106,9 @@ fi
 out="$(run run --cwd "$SBX/missing" --session "$sid" 2>&1)"; code=$?
 [ "$code" -eq 1 ] && pass "run fails when the cwd does not exist" || bad "run with missing cwd exited $code" "$out"
 
+out="$(run wm 2>&1)"; code=$?
+case "$out" in "window manager: "*) [ "$code" -eq 0 ] && pass "wm reports the window manager ($(head -1 <<<"$out" | cut -d: -f2-))" || bad "wm exit $code" "$out" ;; *) bad "wm" "$out" ;; esac
+
 out="$(run no-such-command 2>&1)"; code=$?
 [ "$code" -eq 2 ] && pass "unknown subcommand exits 2" || bad "unknown subcommand exit code $code" "$out"
 

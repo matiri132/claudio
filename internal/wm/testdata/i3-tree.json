@@ -1,0 +1,212 @@
+{
+ "type": "root",
+ "name": "root",
+ "nodes": [
+  {
+   "type": "output",
+   "name": "__i3",
+   "nodes": [
+    {
+     "type": "con",
+     "name": "content",
+     "nodes": [
+      {
+       "type": "workspace",
+       "name": "__i3_scratch",
+       "layout": "splith",
+       "nodes": [],
+       "floating_nodes": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "output",
+   "name": "eDP-1",
+   "layout": "output",
+   "nodes": [
+    {
+     "type": "dockarea",
+     "name": "topdock",
+     "nodes": []
+    },
+    {
+     "type": "con",
+     "name": "content",
+     "layout": "splith",
+     "nodes": [
+      {
+       "type": "workspace",
+       "name": "4",
+       "layout": "splith",
+       "percent": null,
+       "window": null,
+       "nodes": [
+        {
+         "type": "con",
+         "name": "window 101",
+         "layout": "splith",
+         "percent": 0.3,
+         "window": 101,
+         "window_properties": {
+          "class": "Terminator",
+          "instance": "terminator",
+          "window_role": "claudio-aaaaaaaa-0000-4000-8000-000000000001"
+         },
+         "nodes": [],
+         "floating_nodes": []
+        },
+        {
+         "type": "con",
+         "name": null,
+         "layout": "splitv",
+         "percent": 0.7,
+         "window": null,
+         "nodes": [
+          {
+           "type": "con",
+           "name": "window 102",
+           "layout": "splith",
+           "percent": 0.3,
+           "window": 102,
+           "window_properties": {
+            "class": "Terminator",
+            "instance": "terminator",
+            "window_role": "claudio-bbbbbbbb-0000-4000-8000-000000000002"
+           },
+           "nodes": [],
+           "floating_nodes": []
+          },
+          {
+           "type": "con",
+           "name": "window 103",
+           "layout": "splith",
+           "percent": 0.7,
+           "window": 103,
+           "window_properties": {
+            "class": "Terminator",
+            "instance": "terminator",
+            "window_role": "claudio-cccccccc-0000-4000-8000-000000000003"
+           },
+           "nodes": [],
+           "floating_nodes": []
+          }
+         ],
+         "floating_nodes": []
+        }
+       ],
+       "floating_nodes": [
+        {
+         "type": "floating_con",
+         "nodes": [
+          {
+           "type": "con",
+           "name": "window 105",
+           "layout": "splith",
+           "percent": 1.0,
+           "window": 105,
+           "window_properties": {
+            "class": "Terminator",
+            "instance": "terminator",
+            "window_role": "claudio-ffffffff-0000-4000-8000-000000000005"
+           },
+           "nodes": [],
+           "floating_nodes": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "workspace",
+       "name": "7 docs",
+       "layout": "splitv",
+       "percent": null,
+       "window": null,
+       "nodes": [
+        {
+         "type": "con",
+         "name": "window 201",
+         "layout": "splith",
+         "percent": 0.6,
+         "window": 201,
+         "window_properties": {
+          "class": "Firefox",
+          "instance": "firefox",
+          "window_role": "browser"
+         },
+         "nodes": [],
+         "floating_nodes": []
+        },
+        {
+         "type": "con",
+         "name": null,
+         "layout": "tabbed",
+         "percent": 0.4,
+         "window": null,
+         "nodes": [
+          {
+           "type": "con",
+           "name": "window 202",
+           "layout": "splith",
+           "percent": 0.5,
+           "window": 202,
+           "window_properties": {
+            "class": "Terminator",
+            "instance": "terminator",
+            "window_role": "claudio-dddddddd-0000-4000-8000-000000000004"
+           },
+           "nodes": [],
+           "floating_nodes": []
+          },
+          {
+           "type": "con",
+           "name": "window 203",
+           "layout": "splith",
+           "percent": 0.5,
+           "window": 203,
+           "window_properties": {
+            "class": "Thunar",
+            "instance": "thunar",
+            "window_role": null
+           },
+           "nodes": [],
+           "floating_nodes": []
+          }
+         ],
+         "floating_nodes": []
+        }
+       ],
+       "floating_nodes": []
+      },
+      {
+       "type": "workspace",
+       "name": "2",
+       "layout": "splith",
+       "percent": null,
+       "window": null,
+       "nodes": [
+        {
+         "type": "con",
+         "name": "window 301",
+         "layout": "splith",
+         "percent": 1.0,
+         "window": 301,
+         "window_properties": {
+          "class": "Firefox",
+          "instance": "firefox",
+          "window_role": "browser"
+         },
+         "nodes": [],
+         "floating_nodes": []
+        }
+       ],
+       "floating_nodes": []
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
