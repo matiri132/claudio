@@ -134,6 +134,12 @@ func isOurs(hook any) bool {
 	return strings.HasPrefix(cmd, shellQuote(ScriptPath())+" ")
 }
 
+// RefreshScript rewrites the installed hook script with this version's
+// content, without touching Claude's settings.
+func RefreshScript() error {
+	return os.WriteFile(ScriptPath(), []byte(hookScript), 0o755)
+}
+
 // Install writes the script and registers it for Events in Claude's
 // settings. It is idempotent, and it leaves every other hook the user has,
 // including other hooks on the same events, untouched.

@@ -63,6 +63,7 @@ func TestRunArgsRoundTrip(t *testing.T) {
 	cases := []Options{
 		{Cwd: "/w", SessionID: "abc"},
 		{Cwd: "/w dir/with space", NewSessionID: "u-1", Name: "ACME-1 it's a 'title'", InitialPrompt: "/init --flag-looking text"},
+		{Cwd: "/w", SessionID: "abc", WindowTitle: "acme · x [abc]", Title: "ACME-1 nightly ETL"},
 		{Cwd: "/w"},
 	}
 	for _, o := range cases {

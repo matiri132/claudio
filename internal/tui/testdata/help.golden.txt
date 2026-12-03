@@ -32,6 +32,7 @@ claudio  ▸  :help
 │    :cmd             saved shell commands for this project (:cmd add [-g] <name> :: <command>)                                                              │
 │    :handoff [KEY..                                                                                                                                         │
 │  ::] <focus>        continue one part of the cursor's session in a new session; KEY.. :: picks its tickets                                                 │
+│    :color [#hex]    show or set the client colour under the cursor (#rrggbb, or reset)                                                                     │
 │    :ticket                                                                                                                                                 │
 │  add|rm|main KEY    add or remove tickets of the session, or make one the main ticket                                                                      │
 │    :title <text>    set the session title (leading KEY-123 words become its tickets)                                                                       │

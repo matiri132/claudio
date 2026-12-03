@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -16,6 +17,7 @@ import (
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/metadata"
+	"github.com/matiri132/claudio/internal/sessionlabel"
 	"github.com/matiri132/claudio/internal/status"
 	"github.com/matiri132/claudio/internal/statusline"
 	"github.com/matiri132/claudio/internal/terminal"
@@ -151,7 +153,10 @@ func runInit() error {
 	// when the current statusLine already points to our script. Surface its
 	// status either way so the user sees the wiring as part of init output.
 	if statusline.IsInstalled() {
-		fmt.Println("statusline already wired (claudio)")
+		if err := statusline.RefreshScript(); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not update the statusline script: %v\n", err)
+		}
+		fmt.Println("statusline already wired (claudio); script updated")
 	} else {
 		if err := statusline.Install(); err != nil {
 			// Don't fail init on this — the user may not have claude installed
@@ -167,7 +172,10 @@ func runInit() error {
 	// Status hooks: same idempotent treatment. They only add claudio's own
 	// entries; hooks the user already has are left as they are.
 	if _, missing := status.Installed(); len(missing) == 0 {
-		fmt.Println("status hooks already wired (claudio)")
+		if err := status.RefreshScript(); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not update the status hook script: %v\n", err)
+		}
+		fmt.Println("status hooks already wired (claudio); script updated")
 	} else if err := status.Install(); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: status hooks install skipped: %v\n", err)
 		fmt.Fprintln(os.Stderr, "         run `claudio hooks install` later to see working / waiting / done per session.")
@@ -175,6 +183,30 @@ func runInit() error {
 		fmt.Printf("wired status hooks at %s\n", status.ScriptPath())
 	}
 	return nil
+}
+
+// labelSession gives the window claudio run is running in its client
+// header and writes the session's status line badge. It is best effort:
+// nothing here may stop the session from starting.
+func labelSession(cfg config.Config, o launch.Options) {
+	id := o.SessionID
+	if id == "" {
+		id = o.NewSessionID
+	}
+	if id == "" {
+		return
+	}
+	meta, _ := metadata.Load()
+	title := o.Title
+	if title == "" {
+		title = o.Name
+	}
+	project := meta.DisplayName(o.Cwd, filepath.Base(o.Cwd))
+	label := sessionlabel.Build(cfg.Clients, meta.ClientColors(), o.Cwd, project, title)
+	_ = sessionlabel.WriteStatus(id, label)
+	if cfg.Terminal.Headers() {
+		_ = sessionlabel.Decorate(wm.Detect(wm.SystemEnv()), id, label)
+	}
 }
 
 // runRun is what the terminal emulator executes for every session claudio
@@ -197,6 +229,7 @@ func runRun(args []string) error {
 		fmt.Print(plan.Describe())
 		return nil
 	}
+	labelSession(cfg, o)
 	return plan.Exec()
 }
 

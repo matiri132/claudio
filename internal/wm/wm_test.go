@@ -61,9 +61,9 @@ func TestDetect(t *testing.T) {
 		name  string
 		caps  []string
 	}{
-		{map[string]string{"XDG_CURRENT_DESKTOP": "i3", "DISPLAY": ":0"}, []string{"i3-msg", "xdotool"}, "i3", []string{"focus", "layouts"}},
-		{map[string]string{"I3SOCK": "/run/i3"}, []string{"i3-msg"}, "i3", []string{"focus", "layouts"}},
-		{map[string]string{"SWAYSOCK": "/run/sway"}, []string{"swaymsg"}, "sway", []string{"focus"}},
+		{map[string]string{"XDG_CURRENT_DESKTOP": "i3", "DISPLAY": ":0"}, []string{"i3-msg", "xdotool"}, "i3", []string{"focus", "layouts", "headers"}},
+		{map[string]string{"I3SOCK": "/run/i3"}, []string{"i3-msg"}, "i3", []string{"focus", "layouts", "headers"}},
+		{map[string]string{"SWAYSOCK": "/run/sway"}, []string{"swaymsg"}, "sway", []string{"focus", "headers"}},
 		{map[string]string{"HYPRLAND_INSTANCE_SIGNATURE": "x"}, []string{"hyprctl"}, "Hyprland", []string{"focus"}},
 		{map[string]string{"DISPLAY": ":0", "XDG_CURRENT_DESKTOP": "XFCE"}, []string{"xdotool"}, "X11 (xdotool)", []string{"focus"}},
 		// GNOME on Wayland: nothing we can drive.

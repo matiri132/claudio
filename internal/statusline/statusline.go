@@ -77,6 +77,13 @@ func backupPath() string {
 	return filepath.Join(pathutil.ConfigDir(), "statusline-backup.json")
 }
 
+// RefreshScript rewrites the installed script with this version's content,
+// without touching Claude's settings. Used by `claudio init` so an upgrade
+// takes effect without reinstalling.
+func RefreshScript() error {
+	return os.WriteFile(ScriptPath(), []byte(scriptContent), 0o755)
+}
+
 // Install writes the claudio statusline script and rewires
 // ~/.claude/settings.json to point at it. The previous statusLine value
 // (if any) is saved to statusline-backup.json so Uninstall can restore it.

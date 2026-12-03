@@ -64,4 +64,18 @@ if [ -n "$five_h" ] && [ -n "$seven_d" ]; then
   out="${out} $(printf "${MAGENTA}[5h:%.0f%% 7d:%.0f%%]${RESET}" "$five_h" "$seven_d")"
 fi
 
+# Client badge. claudio writes labels/<session id>.json (badge text and
+# colours) for the sessions it knows; it goes first, in the client's colour.
+badge_file="$cache_dir/labels/$session_id.json"
+if [ -n "$session_id" ] && [ -f "$badge_file" ]; then
+  badge=$(jq -r '.badge // ""' "$badge_file" 2>/dev/null | tr -d '\000-\037\177')
+  bg=$(jq -r '.bg // ""' "$badge_file" 2>/dev/null)
+  fg=$(jq -r '.fg // ""' "$badge_file" 2>/dev/null)
+  hex='^#[0-9a-fA-F]{6}$'
+  if [ -n "$badge" ] && [[ "$bg" =~ $hex ]] && [[ "$fg" =~ $hex ]]; then
+    rgb() { printf '%d;%d;%d' "0x${1:1:2}" "0x${1:3:2}" "0x${1:5:2}"; }
+    out="$(printf '\033[48;2;%sm\033[38;2;%sm\033[1m %s \033[0m' "$(rgb "$bg")" "$(rgb "$fg")" "$badge") $out"
+  fi
+fi
+
 printf '%s' "$out"

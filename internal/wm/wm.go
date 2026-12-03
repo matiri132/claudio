@@ -75,6 +75,20 @@ type LayoutManager interface {
 	Restore(l Layout, name string) (string, error)
 }
 
+// Decoration is the header of a session window.
+type Decoration struct {
+	Label      string // shown first, in bold: the client
+	Text       string // the rest: tickets and summary
+	Background string // "#rrggbb"
+	Foreground string // "#rrggbb", readable on Background
+}
+
+// Decorator is the optional capability of giving a window a header of its
+// own: a title bar with text and colours chosen per window.
+type Decorator interface {
+	Decorate(w WindowID, d Decoration) error
+}
+
 // Layout is the arrangement of claudio's windows on one workspace, in a
 // form that belongs to claudio and not to any window manager.
 type Layout struct {
@@ -172,6 +186,9 @@ func Capabilities(m Manager) []string {
 	caps := []string{"focus"}
 	if _, ok := m.(LayoutManager); ok {
 		caps = append(caps, "layouts")
+	}
+	if _, ok := m.(Decorator); ok {
+		caps = append(caps, "headers")
 	}
 	return caps
 }
