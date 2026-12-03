@@ -92,10 +92,11 @@ func Args(cfg config.Config, o Options) []string {
 // When claudio itself runs inside a Claude session (a shell opened from
 // one, a hook, an agent) they would be inherited by the sessions claudio
 // launches, which then consider themselves children of that session; among
-// other effects, such a session does not save its transcript. Only these
-// are dropped: CLAUDE_CODE_* variables that configure the CLI (Bedrock,
-// Vertex, proxies) are left alone. The list mirrors the one betools keeps
-// for the same reason.
+// other effects, such a session does not save its transcript, and one that
+// inherits CLAUDE_JOB_DIR registers under the parent's background job and
+// takes its name. Only these, and anything starting with
+// CLAUDE_CODE_CHILD_, are dropped: CLAUDE_CODE_* variables that configure
+// the CLI (Bedrock, Vertex, proxies) are left alone.
 var inheritedSessionVars = map[string]bool{
 	"AI_AGENT":                           true,
 	"CLAUDECODE":                         true,
@@ -111,6 +112,16 @@ var inheritedSessionVars = map[string]bool{
 	"CLAUDE_CODE_MESSAGING_SOCKET":       true,
 	"CLAUDE_CODE_MESSAGING_TOKEN":        true,
 	"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": true,
+	"CLAUDE_CODE_HOST_SHORT_TEMP_DIRS":   true,
+	"CLAUDE_JOB_DIR":                     true,
+}
+
+// inheritedSessionPrefix covers the per-child variables Claude Code adds
+// over time (CLAUDE_CODE_CHILD_SESSION, CLAUDE_CODE_CHILD_NOTES_DIR, ...).
+const inheritedSessionPrefix = "CLAUDE_CODE_CHILD_"
+
+func inherited(name string) bool {
+	return inheritedSessionVars[name] || strings.HasPrefix(name, inheritedSessionPrefix)
 }
 
 // CleanEnv returns environ without the inherited session variables, and
@@ -118,7 +129,7 @@ var inheritedSessionVars = map[string]bool{
 func CleanEnv(environ []string) (kept, removed []string) {
 	for _, kv := range environ {
 		name, _, _ := strings.Cut(kv, "=")
-		if inheritedSessionVars[name] {
+		if inherited(name) {
 			removed = append(removed, name)
 			continue
 		}
