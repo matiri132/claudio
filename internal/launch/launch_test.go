@@ -42,10 +42,15 @@ func TestCleanEnv(t *testing.T) {
 		"EDITOR=vim",
 		"CLAUDE_CODE_SESSION_ID=abc",
 		"AI_AGENT=claude",
+		"CLAUDE_JOB_DIR=/home/u/.claude/jobs/abc",
+		"CLAUDE_CODE_CHILD_NOTES_DIR=/tmp/notes",
+		"CLAUDE_CODE_CHILD_SOMETHING_NEW=1",
+		"CLAUDE_CODE_HOST_SHORT_TEMP_DIRS=1",
 	}
 	kept, removed := CleanEnv(in)
 	wantKept := []string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "EDITOR=vim"}
-	wantRemoved := []string{"AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID"}
+	wantRemoved := []string{"AI_AGENT", "CLAUDECODE", "CLAUDE_CODE_CHILD_NOTES_DIR", "CLAUDE_CODE_CHILD_SESSION",
+		"CLAUDE_CODE_CHILD_SOMETHING_NEW", "CLAUDE_CODE_HOST_SHORT_TEMP_DIRS", "CLAUDE_CODE_SESSION_ID", "CLAUDE_JOB_DIR"}
 	if !reflect.DeepEqual(kept, wantKept) {
 		t.Errorf("kept = %q, want %q", kept, wantKept)
 	}
