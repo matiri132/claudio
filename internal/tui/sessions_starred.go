@@ -267,7 +267,7 @@ func (v *SessionsView) resumeStarred(idx int) tea.Cmd {
 		cwd = s.ProjectDecoded
 	}
 	v.refreshing = true
-	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID, v.windowTitle(s)), spinnerTickCmd())
+	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID, v.windowTitle(s), displayTitle(s)), spinnerTickCmd())
 }
 
 // refreshStarred re-derives v.starredSessions from the current groups

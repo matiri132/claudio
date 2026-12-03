@@ -47,6 +47,10 @@ type Options struct {
 	// WindowTitle, when set, becomes the title of the terminal window and
 	// stops Claude Code from replacing it with its own.
 	WindowTitle string
+	// Title is the session's display title ("ACME-118 nightly ETL"),
+	// used for the window header and the status line badge. Name is used
+	// when it is empty.
+	Title string
 }
 
 // Validate reports the first problem that would make the launch fail.
@@ -173,6 +177,9 @@ func RunArgs(o Options) []string {
 	if o.WindowTitle != "" {
 		args = append(args, "--window-title", o.WindowTitle)
 	}
+	if o.Title != "" {
+		args = append(args, "--title", o.Title)
+	}
 	return args
 }
 
@@ -200,6 +207,8 @@ func ParseRunArgs(args []string) (o Options, dryRun bool, err error) {
 			dst = &o.PromptFile
 		case "--window-title":
 			dst = &o.WindowTitle
+		case "--title":
+			dst = &o.Title
 		default:
 			return o, dryRun, fmt.Errorf("unknown flag %q", a)
 		}

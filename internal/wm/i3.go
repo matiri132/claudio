@@ -31,25 +31,82 @@ func quote(s string) string {
 // exact is a regular expression that matches s and nothing else.
 func exact(s string) string { return "^" + regexp.QuoteMeta(s) + "$" }
 
-// command runs one i3 command and reports whether i3 said it succeeded.
-// The tools exit 0 even when a command fails; success is in the JSON reply.
+// command runs an i3 command (possibly several, comma-separated) and
+// reports whether every part succeeded. The tools exit 0 even when a
+// command fails; success is in the JSON reply.
 func (c ipc) command(cmd string) bool {
 	out, _ := c.env.Run(c.tool, cmd)
-	return strings.Contains(out, `"success":true`) || strings.Contains(out, `"success": true`)
+	compact := strings.ReplaceAll(out, " ", "")
+	return strings.Contains(compact, `"success":true`) && !strings.Contains(compact, `"success":false`)
 }
 
-// Focus matches by role first, which is set when the window is created and
-// never changes, and by the title marker second, for windows opened by an
-// emulator that cannot set a role.
-func (c ipc) Focus(w WindowID) error {
-	if c.byRole && w.Role != "" && c.command(`[window_role=`+quote(exact(w.Role))+`] focus`) {
+// matching runs cmd on the window: by role where the manager can, by title
+// marker otherwise.
+func (c ipc) matching(w WindowID, cmd string) error {
+	if c.byRole && w.Role != "" && c.command(`[window_role=`+quote(exact(w.Role))+`] `+cmd) {
 		return nil
 	}
-	if w.Marker != "" && c.command(`[title=`+quote(regexp.QuoteMeta(w.Marker))+`] focus`) {
+	if w.Marker != "" && c.command(`[title=`+quote(regexp.QuoteMeta(w.Marker))+`] `+cmd) {
 		return nil
 	}
 	return ErrNotFound
 }
+
+// Decorate turns on the window's title bar and draws it in the given
+// colours, with the label in bold. i3 and sway accept Pango markup in
+// title_format when the configured font is a Pango font; with another font
+// the markup shows as text, which is ugly but harmless.
+func (c ipc) Decorate(w WindowID, d Decoration) error {
+	return c.matching(w, "border normal, title_format "+quote(pangoHeader(d)))
+}
+
+// headerPad makes the coloured background reach the right edge: Pango only
+// paints behind text, so the text is padded past any window width. i3 cuts
+// it with an ellipsis.
+var headerPad = strings.Repeat(" ", 300)
+
+func pangoHeader(d Decoration) string {
+	bg, fg := d.Background, d.Foreground
+	if !isHexColor(bg) {
+		bg = "#555555"
+	}
+	if !isHexColor(fg) {
+		fg = "#ffffff"
+	}
+	text := ""
+	if t := pangoText(d.Text); t != "" {
+		text = "  " + t
+	}
+	return "<span background='" + bg + "' foreground='" + fg + "'><b>  " + pangoText(d.Label) + "  </b>" + text + headerPad + "</span>"
+}
+
+// pangoText makes text safe inside Pango markup and i3's title_format: the
+// session title is written by a model. Markup characters are escaped, line
+// breaks and control characters dropped, and "%" replaced because
+// title_format reads it as a placeholder (%title, %class).
+func pangoText(s string) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\r' || r == '\t':
+			return ' '
+		case r < 0x20 || r == 0x7f:
+			return -1
+		case r == '%':
+			return '％'
+		}
+		return r
+	}, s)
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", "'", "&apos;", `"`, "&quot;").Replace(strings.TrimSpace(s))
+}
+
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+func isHexColor(s string) bool { return hexColor.MatchString(s) }
+
+// Focus matches by role first, which is set when the window is created and
+// never changes, and by the title marker second, for windows opened by an
+// emulator that cannot set a role.
+func (c ipc) Focus(w WindowID) error { return c.matching(w, "focus") }
 
 type swayManager struct{ ipc }
 
