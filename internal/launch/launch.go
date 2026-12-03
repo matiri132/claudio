@@ -23,7 +23,7 @@ import (
 	"syscall"
 
 	"github.com/matiri132/claudio/internal/config"
-	"github.com/matiri132/claudio/internal/windowfocus"
+	"github.com/matiri132/claudio/internal/wm"
 )
 
 // Options describes one launch of the Claude CLI.
@@ -245,7 +245,7 @@ func NewPlan(cfg config.Config, o Options, environ []string) (Plan, error) {
 	}
 	env, removed := CleanEnv(environ)
 	p := Plan{Bin: resolved, Cwd: o.Cwd, Args: Args(cfg, o), Env: env, EnvRemoved: removed}
-	if title := windowfocus.Sanitize(o.WindowTitle); title != "" {
+	if title := wm.Sanitize(o.WindowTitle); title != "" {
 		p.Title = title
 		p.Env = append(p.Env, disableTitleVar+"=1")
 		p.EnvSet = append(p.EnvSet, disableTitleVar)
@@ -299,5 +299,5 @@ func (p Plan) writeTitle() {
 		return
 	}
 	defer w.Close()
-	_, _ = io.WriteString(w, windowfocus.TitleSequence(p.Title))
+	_, _ = io.WriteString(w, wm.TitleSequence(p.Title))
 }

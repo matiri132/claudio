@@ -7,6 +7,11 @@ package terminal
 type Spec struct {
 	Name string
 	Argv func(cmd string) []string
+	// Role, when set, returns the arguments that make the emulator set
+	// WM_WINDOW_ROLE on the new window. They go right after the binary.
+	// The window manager uses the role to find and arrange session windows
+	// (internal/wm). Only emulators whose option was verified have one.
+	Role func(role string) []string
 }
 
 // Registry holds the built-in terminal specs. Keys must be lowercased binary
@@ -50,6 +55,10 @@ var Registry = map[string]Spec{
 	}},
 	"terminator": {Name: "terminator", Argv: func(cmd string) []string {
 		return append([]string{"terminator", "-x"}, append(bashArgs, cmd)...)
+	}, Role: func(role string) []string {
+		// -r sets WM_WINDOW_ROLE; it is honoured also when the window is
+		// opened through an already running terminator.
+		return []string{"-r", role}
 	}},
 	"tilix": {Name: "tilix", Argv: func(cmd string) []string {
 		return append([]string{"tilix", "-e"}, append(bashArgs, cmd)...)

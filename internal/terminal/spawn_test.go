@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/launch"
 )
 
@@ -59,5 +60,36 @@ func TestBuildScriptQuotingSurvivesTheShell(t *testing.T) {
 	logData, _ := os.ReadFile(filepath.Join(dir, "spawn.log"))
 	if !strings.Contains(string(logData), "exit=0") {
 		t.Errorf("spawn log missing exit code: %q", logData)
+	}
+}
+
+func TestResolveArgvRole(t *testing.T) {
+	cfg := config.Default()
+	cfg.Terminal.Name = "terminator"
+	argv, err := resolveArgv(cfg, "echo hi", "claudio-abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"terminator", "-r", "claudio-abc", "-x", "bash", "--noprofile", "--norc", "-c", "echo hi"}
+	if strings.Join(argv, "\x00") != strings.Join(want, "\x00") {
+		t.Errorf("terminator with role: %q", argv)
+	}
+	// No role, or an emulator without a verified role option: unchanged.
+	if argv, _ := resolveArgv(cfg, "echo hi", ""); argv[1] != "-x" {
+		t.Errorf("terminator without role: %q", argv)
+	}
+	cfg.Terminal.Name = "alacritty"
+	if argv, _ := resolveArgv(cfg, "echo hi", "claudio-abc"); strings.Contains(strings.Join(argv, " "), "claudio-abc") {
+		t.Errorf("alacritty got a role argument it was never verified with: %q", argv)
+	}
+	// A custom command can take the role through {role}.
+	cfg.Terminal.Command = "myterm --role={role} -e {cmd}"
+	argv, _ = resolveArgv(cfg, "echo hi", "claudio-abc")
+	if argv[2] != "myterm --role=claudio-abc -e echo hi" {
+		t.Errorf("custom command: %q", argv)
+	}
+	argv, _ = resolveArgv(cfg, "echo hi", "")
+	if argv[2] != "myterm --role= -e echo hi" {
+		t.Errorf("custom command without role: %q", argv)
 	}
 }

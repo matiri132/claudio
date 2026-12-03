@@ -12,6 +12,7 @@ import (
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/pathutil"
+	"github.com/matiri132/claudio/internal/wm"
 )
 
 // LogPath returns the path where claudio writes diagnostics for each spawned
@@ -51,7 +52,11 @@ func Spawn(cfg config.Config, o launch.Options) error {
 	logPath := LogPath()
 	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
 
-	return RunScript(cfg, buildScript(self, o, logPath))
+	id := o.SessionID
+	if id == "" {
+		id = o.NewSessionID
+	}
+	return runScript(cfg, buildScript(self, o, logPath), wm.ForSession(id).Role)
 }
 
 // RunScript opens a new terminal window that executes script with the
@@ -62,7 +67,12 @@ func Spawn(cfg config.Config, o launch.Options) error {
 // Code sets for its own child processes: a terminal opened from a claudio
 // that runs inside a Claude session must not look like part of it.
 func RunScript(cfg config.Config, script string) error {
-	argv, err := resolveArgv(cfg, script)
+	return runScript(cfg, script, "")
+}
+
+// runScript is RunScript with an optional window role (see Spec.Role).
+func runScript(cfg config.Config, script, role string) error {
+	argv, err := resolveArgv(cfg, script, role)
 	if err != nil {
 		return err
 	}
@@ -135,9 +145,11 @@ exit $code
 `
 }
 
-func resolveArgv(cfg config.Config, cmd string) ([]string, error) {
+func resolveArgv(cfg config.Config, cmd, role string) ([]string, error) {
 	if cfg.Terminal.Command != "" {
-		expanded := strings.NewReplacer("{cmd}", cmd).Replace(cfg.Terminal.Command)
+		// {role} lets a custom command pass the window role to its
+		// emulator; it is replaced with "" when there is none.
+		expanded := strings.NewReplacer("{cmd}", cmd, "{role}", role).Replace(cfg.Terminal.Command)
 		return []string{"sh", "-c", expanded}, nil
 	}
 	name := strings.ToLower(strings.TrimSpace(cfg.Terminal.Name))
@@ -148,5 +160,9 @@ func resolveArgv(cfg config.Config, cmd string) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown terminal %q; set [terminal].command for a custom one", name)
 	}
-	return spec.Argv(cmd), nil
+	argv := spec.Argv(cmd)
+	if role != "" && spec.Role != nil {
+		argv = append(append([]string{argv[0]}, spec.Role(role)...), argv[1:]...)
+	}
+	return argv, nil
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/matiri132/claudio/internal/windowfocus"
+	"github.com/matiri132/claudio/internal/wm"
 )
 
 func stubFocus(t *testing.T, vars map[string]string, tools []string, reply string) *[][]string {
@@ -13,8 +13,8 @@ func stubFocus(t *testing.T, vars map[string]string, tools []string, reply strin
 	saved := focusEnv
 	t.Cleanup(func() { focusEnv = saved })
 	var calls [][]string
-	focusEnv = func() windowfocus.Env {
-		return windowfocus.Env{
+	focusEnv = func() wm.Env {
+		return wm.Env{
 			Getenv: func(k string) string { return vars[k] },
 			LookPath: func(tool string) (string, error) {
 				for _, x := range tools {
@@ -49,7 +49,7 @@ func TestEnterOnLiveSessionFocusesItsWindow(t *testing.T) {
 	if !ok || !strings.Contains(res.Info, "focused the window of ACME-118") {
 		t.Fatalf("result = %#v", res)
 	}
-	if len(*calls) != 1 || (*calls)[0][0] != "i3-msg" || !strings.Contains((*calls)[0][1], `\\[11111111\\]`) {
+	if len(*calls) != 1 || (*calls)[0][0] != "i3-msg" || (*calls)[0][1] != `[window_role="^claudio-11111111-1111-4111-8111-111111111111$"] focus` {
 		t.Errorf("calls = %q", *calls)
 	}
 	if app.Sessions().refreshing {
