@@ -131,13 +131,50 @@ func isOurs(hook any) bool {
 		return false
 	}
 	cmd, _ := m["command"].(string)
-	return strings.HasPrefix(cmd, shellQuote(ScriptPath())+" ")
+	return scriptOf(cmd) != ""
 }
 
-// RefreshScript rewrites the installed hook script with this version's
-// content, without touching Claude's settings.
+// scriptOf returns the script path of a command claudio registered:
+// '<dir>/claudio/status-hook.sh' <Event>. The directory is not compared
+// with ScriptPath: it depends on $XDG_DATA_HOME, which another shell may
+// not have, and the installation must be recognised from any of them.
+func scriptOf(cmd string) string {
+	if !strings.HasPrefix(cmd, "'") {
+		return ""
+	}
+	end := strings.LastIndex(cmd, "' ")
+	if end <= 0 {
+		return ""
+	}
+	path := strings.ReplaceAll(cmd[1:end], `'\''`, "'")
+	if filepath.Base(path) != "status-hook.sh" || filepath.Base(filepath.Dir(path)) != "claudio" {
+		return ""
+	}
+	return path
+}
+
+// RefreshScript rewrites the hook script Claude's settings point to with
+// this version's content, without touching the settings.
 func RefreshScript() error {
-	return os.WriteFile(ScriptPath(), []byte(hookScript), 0o755)
+	path := ScriptPath()
+	if settings, err := claudesettings.Load(); err == nil {
+		hooks, _ := settings["hooks"].(map[string]any)
+		for _, v := range hooks {
+			groups, _ := v.([]any)
+			for _, g := range groups {
+				gm, _ := g.(map[string]any)
+				inner, _ := gm["hooks"].([]any)
+				for _, h := range inner {
+					hm, _ := h.(map[string]any)
+					cmd, _ := hm["command"].(string)
+					if p := scriptOf(cmd); p != "" {
+						path = p
+					}
+				}
+			}
+		}
+	}
+	return os.WriteFile(path, []byte(hookScript), 0o755)
 }
 
 // Install writes the script and registers it for Events in Claude's

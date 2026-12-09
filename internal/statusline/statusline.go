@@ -81,7 +81,38 @@ func backupPath() string {
 // without touching Claude's settings. Used by `claudio init` so an upgrade
 // takes effect without reinstalling.
 func RefreshScript() error {
-	return os.WriteFile(ScriptPath(), []byte(scriptContent), 0o755)
+	path := InstalledPath()
+	if path == "" {
+		path = ScriptPath()
+	}
+	return os.WriteFile(path, []byte(scriptContent), 0o755)
+}
+
+// InstalledPath is the claudio status line script Claude's settings point
+// to, or "" when the status line is not claudio's. It is read from the
+// settings rather than computed: the script lives under $XDG_DATA_HOME,
+// and a claudio started without that variable (another shell, a cron job)
+// computes a different directory for the same installation.
+func InstalledPath() string {
+	settings, err := claudesettings.Load()
+	if err != nil {
+		return ""
+	}
+	return claudioScript(settings["statusLine"])
+}
+
+// claudioScript returns the script path of a statusLine entry that runs
+// claudio's script, wherever it was installed.
+func claudioScript(entry any) string {
+	m, ok := entry.(map[string]any)
+	if !ok {
+		return ""
+	}
+	cmd, _ := m["command"].(string)
+	if cmd == ScriptPath() || (filepath.Base(cmd) == "statusline.sh" && filepath.Base(filepath.Dir(cmd)) == "claudio") {
+		return cmd
+	}
+	return ""
 }
 
 // Install writes the claudio statusline script and rewires
@@ -156,14 +187,7 @@ func IsInstalled() bool {
 	return pointsToCtui(settings["statusLine"])
 }
 
-func pointsToCtui(entry any) bool {
-	m, ok := entry.(map[string]any)
-	if !ok {
-		return false
-	}
-	cmd, _ := m["command"].(string)
-	return cmd == ScriptPath()
-}
+func pointsToCtui(entry any) bool { return claudioScript(entry) != "" }
 
 // ReadData reads the latest cached statusline JSON and returns parsed
 // Data along with the file mtime. Convenience alias for ReadLatest.

@@ -311,6 +311,29 @@ The header is drawn by the window manager: i3 and sway with a Pango font
 window manager config; only the title bar is per client. The status line
 badge needs claudio's status line (`claudio init` installs or updates it).
 
+### Migrating existing sessions
+
+Sessions from before claudio 2.1 rarely have a title of their own, so their
+window header and badge show only the client. `claudio migrate` estimates a
+title with tickets from what each recent session contains:
+
+```bash
+claudio migrate                 # sessions active in the last 14 days (--days N); changes nothing
+$EDITOR ~/.cache/claudio/migrate/plan.txt   # fix titles, delete lines to skip sessions
+claudio migrate --apply         # write the titles, update the installed scripts
+```
+
+Tickets come from the issue keys you typed, keys passed to issue-tracker
+tools, folders named after a ticket and the git branch. Keys that only
+Claude mentioned, or that appear in file contents and commands, are not
+used. The summary is the title Claude Code generated. Sessions where no
+ticket was found keep their generated title unless you edit them in the
+plan. A running session's title is written when it stops. Every apply
+leaves a log with the previous titles next to the plan.
+
+Afterwards, close each running session and reopen it from claudio so its
+window gets the identity used for focus and headers.
+
 ### Window identity
 
 Every session window claudio opens gets a `WM_WINDOW_ROLE` of
