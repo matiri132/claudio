@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/table"
+	"github.com/matiri132/claudio/internal/tui/table"
 
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/pathutil"
@@ -356,7 +356,7 @@ func (v *SessionsView) groupRows() []table.Row {
 			}
 			rows = append(rows, table.Row{
 				indent + marker,
-				truncate(indent+name, 21),
+				indent + colorName(truncate(name, 21-len(indent)), v.colorOf(g.Path, name).Background),
 				truncate(indent+pathutil.Display(g.Path), 39),
 				indent + sessions,
 				indent + fmt.Sprintf("%d", g.TotalTurns),

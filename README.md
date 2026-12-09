@@ -89,7 +89,8 @@ way to resume any of them in a fresh terminal.
   colour with the client, the tickets and the summary
   (`ACME  ACME-118  nightly ETL retries`), on i3 and sway. Claude Code's
   status line shows the same client badge in any terminal. The client is
-  the folder under `~/clientes/`; `:color #rrggbb` changes its colour.
+  the folder under `~/clientes/`. Project names in claudio's lists carry
+  the same colour, and `:color` picks it per project or per client.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -198,7 +199,7 @@ verbatim.
 | `:handoff KEY.. :: <focus>` | Same, and the new session carries only those tickets (`:: <focus>` for none) |
 | `:ticket` | Show the tickets of the cursor's session |
 | `:ticket add KEY..` / `rm KEY..` / `main KEY` | Add or remove tickets, or make one the main ticket, keeping the summary |
-| `:color [#rrggbb\|reset]` | Show or set the colour of the client under the cursor |
+| `:color [#rrggbb\|reset]` | Pick the colour of the project under the cursor (`:color client …` for its whole client) |
 | `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
@@ -280,14 +281,26 @@ fields documented above are read.
 
 A session's client is the first folder below a client root; outside every
 root it is the project name. Each client gets a colour from a fixed palette,
-chosen by name, so it keeps it everywhere and across runs.
+chosen by name, so it keeps it everywhere and across runs. A project uses
+its client's colour until it is given its own.
+
+The colour shows on the project name in the project and session lists, on
+the window header and on the status line badge. `:color` opens a picker for
+the project under the cursor (or the one whose sessions you are browsing):
+Enter sets it for that project, `c` for the whole client, `r` returns the
+project to its client's colour. Any other colour: `:color #rrggbb`,
+`:color client #rrggbb`, `:color reset`, `:color client reset`.
+
+Order, first match wins: the project's own colour, the client's colour set
+in claudio, `[clients.colors]`, the palette. The selected row is drawn in
+the selection colours only, so the name stays readable.
 
 ```toml
 [clients]
 roots = ["~/clientes/*"]      # the default; ~/clientes/acme/api → client "acme"
 
 [clients.colors]
-acme = "#7aa2f7"              # optional; :color #rrggbb in claudio does the same
+acme = "#7aa2f7"              # optional; :color client #rrggbb in claudio does the same
 
 [terminal]
 # set_header = false          # no window headers (the status line badge stays)

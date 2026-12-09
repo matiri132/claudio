@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/matiri132/claudio/internal/tui/table"
 
 	"github.com/matiri132/claudio/internal/claudefs"
 	"github.com/matiri132/claudio/internal/config"

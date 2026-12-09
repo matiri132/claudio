@@ -15,11 +15,20 @@ import (
 	"github.com/matiri132/claudio/internal/pathutil"
 )
 
-// Client is a session's client and its colours.
+// Client is a session's client and the colours of its project.
 type Client struct {
 	Name       string
 	Background string // #rrggbb
 	Foreground string // #rrggbb, readable on Background
+	// Source says where Background came from: "project", "client",
+	// "config" or "palette".
+	Source string
+}
+
+// Chosen are the colours set from claudio with :color.
+type Chosen struct {
+	Clients  map[string]string // client name → colour
+	Projects map[string]string // project folder → colour
 }
 
 // Palette gives clients without a chosen colour one picked by name, so a
@@ -28,6 +37,12 @@ type Client struct {
 var Palette = []string{
 	"#7aa2f7", "#ff9e64", "#9ece6a", "#bb9af7", "#7dcfff", "#e0af68",
 	"#f7768e", "#73daca", "#c0a36e", "#b4f9f8", "#ff79c6", "#a9b1d6",
+}
+
+// PaletteNames name the palette colours, in the same order, for pickers.
+var PaletteNames = []string{
+	"blue", "orange", "green", "purple", "cyan", "amber",
+	"red", "teal", "sand", "ice", "pink", "grey",
 }
 
 const (
@@ -65,20 +80,41 @@ func expandHome(p string) string {
 	return p
 }
 
-// Resolve returns the client of a session folder with its colours. chosen
-// holds colours set from claudio (:color); they win over the config file,
-// which wins over the palette.
-func Resolve(cfg config.ClientsConfig, chosen map[string]string, dir, fallback string) Client {
+// Resolve returns the client of a folder and the colour it is shown in:
+// the colour of the project that contains the folder, when one was set;
+// otherwise the client's, set from claudio, then from the config file;
+// otherwise the client's palette colour. Projects of one client therefore
+// share its colour until one of them is given its own.
+func Resolve(cfg config.ClientsConfig, chosen Chosen, dir, fallback string) Client {
 	name := Name(cfg, dir, fallback)
-	bg := ""
-	if c, ok := NormalizeColor(chosen[name]); ok {
-		bg = c
+	bg, source := "", ""
+	if c, ok := NormalizeColor(projectColor(chosen.Projects, dir)); ok {
+		bg, source = c, "project"
+	} else if c, ok := NormalizeColor(chosen.Clients[name]); ok {
+		bg, source = c, "client"
 	} else if c, ok := NormalizeColor(cfg.Colors[name]); ok {
-		bg = c
+		bg, source = c, "config"
 	} else {
-		bg = PaletteColor(name)
+		bg, source = PaletteColor(name), "palette"
 	}
-	return Client{Name: name, Background: bg, Foreground: TextOn(bg)}
+	return Client{Name: name, Background: bg, Foreground: TextOn(bg), Source: source}
+}
+
+// projectColor finds the colour of the deepest project folder that is dir
+// or contains it: sessions in a sub-folder belong to the project above.
+func projectColor(projects map[string]string, dir string) string {
+	dir = filepath.Clean(dir)
+	best, color := -1, ""
+	for path, c := range projects {
+		path = filepath.Clean(path)
+		if dir != path && !strings.HasPrefix(dir, path+string(filepath.Separator)) {
+			continue
+		}
+		if len(path) > best {
+			best, color = len(path), c
+		}
+	}
+	return color
 }
 
 // PaletteColor is the palette colour a name maps to.

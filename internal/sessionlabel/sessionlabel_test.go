@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/matiri132/claudio/internal/clients"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/testkit"
 	"github.com/matiri132/claudio/internal/wm"
@@ -16,7 +17,7 @@ import (
 func TestBuildAndViews(t *testing.T) {
 	home := testkit.Home(t)
 	cfg := config.ClientsConfig{Roots: []string{"~/clientes/*"}, Colors: map[string]string{"acme": "#7aa2f7"}}
-	l := Build(cfg, nil, filepath.Join(home, "clientes/acme/api"), "api", "  ACME-118 ACME-121   nightly ETL retries ")
+	l := Build(cfg, clients.Chosen{}, filepath.Join(home, "clientes/acme/api"), "api", "  ACME-118 ACME-121   nightly ETL retries ")
 	d := l.Decoration()
 	if d.Label != "ACME" || d.Text != "ACME-118 ACME-121  nightly ETL retries" || d.Background != "#7aa2f7" || d.Foreground != "#1a1b26" {
 		t.Errorf("decoration = %+v", d)
@@ -27,18 +28,18 @@ func TestBuildAndViews(t *testing.T) {
 
 	// Outside every client root the project name is the client; a
 	// generated "(untitled)" is not shown.
-	l = Build(cfg, nil, "/w/claudio", "claudio", "(untitled)")
+	l = Build(cfg, clients.Chosen{}, "/w/claudio", "claudio", "(untitled)")
 	if d := l.Decoration(); d.Label != "CLAUDIO" || d.Text != "" || l.Badge() != "CLAUDIO" {
 		t.Errorf("no title: %+v %q", d, l.Badge())
 	}
-	if Build(cfg, nil, "/w/x", "x", "a").Key() == Build(cfg, map[string]string{"x": "#000000"}, "/w/x", "x", "a").Key() {
+	if Build(cfg, clients.Chosen{}, "/w/x", "x", "a").Key() == Build(cfg, clients.Chosen{Clients: map[string]string{"x": "#000000"}}, "/w/x", "x", "a").Key() {
 		t.Error("a colour change must change the key")
 	}
 }
 
 func TestWriteStatus(t *testing.T) {
 	testkit.Home(t)
-	l := Build(config.ClientsConfig{}, nil, "/w/acme", "acme", "ACME-1 x\x1b[31m")
+	l := Build(config.ClientsConfig{}, clients.Chosen{}, "/w/acme", "acme", "ACME-1 x\x1b[31m")
 	if err := WriteStatus("abc", l); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +77,7 @@ func TestDecorateRetriesUntilTheWindowExists(t *testing.T) {
 			return `[{"success":true},{"success":true}]`, nil
 		},
 	}
-	if err := Decorate(wm.Detect(env), "abc", Build(config.ClientsConfig{}, nil, "/w/a", "a", "")); err != nil {
+	if err := Decorate(wm.Detect(env), "abc", Build(config.ClientsConfig{}, clients.Chosen{}, "/w/a", "a", "")); err != nil {
 		t.Fatalf("err = %v after %d calls", err, n)
 	}
 	// A manager without headers is not an error.

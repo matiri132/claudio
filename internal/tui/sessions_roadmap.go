@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/matiri132/claudio/internal/tui/table"
 
 	"github.com/matiri132/claudio/internal/metadata"
 	"github.com/matiri132/claudio/internal/roadmap"
