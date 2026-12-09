@@ -57,7 +57,10 @@ way to resume any of them in a fresh terminal.
   are waiting for you.
 - **Desktop notifications** — while claudio is open, a notification tells
   you when a session starts waiting for your answer or finishes its turn.
-  Turn them off with `[notify] enabled = false`.
+  Turn them off with `[notify] enabled = false`. On i3 and sway the title
+  starts with the workspace that holds the session's window
+  (`(2) acme-api: finished`), and clicking the notification takes you to
+  that window.
 - **Your own titles and tickets** — a title you give a session (with
   `/rename` in Claude or `:title` in claudio) replaces the generated one.
   Leading issue keys become the session's tickets: `ACME-118 ACME-121
@@ -252,7 +255,17 @@ With `remote_control = true` every session claudio opens is started with
 mobile app. It needs a claude.ai login (not an API key); see
 <https://code.claude.com/docs/en/remote-control>.
 
-Notifications use `notify-send`. To disable them or use another notifier:
+Notifications use `notify-send`. On i3 and sway, the title starts with the
+workspace of the session's window, `(2) acme-api: needs your answer`, for
+sessions opened from claudio. Clicking a notification focuses the session's
+window and switches to its workspace (any window manager claudio can
+focus). The click is the notification's default action: it needs
+`notify-send` with `--action` (libnotify 0.7.10 or later) and a
+notification daemon that invokes the default action on click; with dunst,
+`mouse_left_click = do_action, close_current` in `dunstrc`. The click only
+works while claudio is open.
+
+To disable notifications or use another notifier (no click then):
 
 ```toml
 [notify]
@@ -351,6 +364,7 @@ marker in their title.
 ```bash
 claudio wm                              # detected window manager and capabilities
 claudio wm focus <session id>           # bring a session window to the front
+claudio wm where <session id>           # workspace that holds it
 claudio wm snapshot <id> <id> > l.json  # layout of the workspaces holding them
 claudio wm restore l.json my-board      # empty workspace prepared with that layout
 ```

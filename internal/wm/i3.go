@@ -114,7 +114,11 @@ type swayManager struct{ ipc }
 // whose empty containers wait for ("swallow") windows matching criteria.
 type i3Manager struct{ ipc }
 
-var _ LayoutManager = (*i3Manager)(nil)
+var (
+	_ LayoutManager = (*i3Manager)(nil)
+	_ Locator       = (*i3Manager)(nil)
+	_ Locator       = (*swayManager)(nil)
+)
 
 type i3Node struct {
 	Type    string   `json:"type"`
@@ -126,20 +130,69 @@ type i3Node struct {
 		Role string `json:"window_role"`
 	} `json:"window_properties"`
 	Nodes []i3Node `json:"nodes"`
+	// Floating windows: searched by Workspace, never part of a layout.
+	Floating []i3Node `json:"floating_nodes"`
 }
 
 var i3Splits = map[string]string{"splith": "h", "splitv": "v", "tabbed": "tabbed", "stacked": "stacked"}
 
-func (m *i3Manager) tree() (i3Node, error) {
-	out, err := m.env.Run(m.tool, "-t", "get_tree")
+// tree reads the layout tree. i3 and sway share its format.
+func (c ipc) tree() (i3Node, error) {
+	out, err := c.env.Run(c.tool, "-t", "get_tree")
 	if err != nil {
-		return i3Node{}, fmt.Errorf("%s -t get_tree: %w", m.tool, err)
+		return i3Node{}, fmt.Errorf("%s -t get_tree: %w", c.tool, err)
 	}
 	var root i3Node
 	if err := json.Unmarshal([]byte(out), &root); err != nil {
-		return i3Node{}, fmt.Errorf("%s -t get_tree: %w", m.tool, err)
+		return i3Node{}, fmt.Errorf("%s -t get_tree: %w", c.tool, err)
 	}
 	return root, nil
+}
+
+// scratchpad is the hidden workspace i3 and sway keep scratchpad windows
+// on; it is not a place the user can switch to.
+const scratchpad = "__i3_scratch"
+
+// Workspace finds the window the same way Focus does: by role where the
+// manager can, by title marker otherwise.
+func (c ipc) Workspace(w WindowID) (string, error) {
+	root, err := c.tree()
+	if err != nil {
+		return "", err
+	}
+	var walk func(n i3Node, ws string) (string, bool)
+	walk = func(n i3Node, ws string) (string, bool) {
+		if n.Type == "workspace" {
+			ws = n.Name
+		}
+		if n.Window != nil && c.holds(n, w) {
+			return ws, true
+		}
+		for _, list := range [][]i3Node{n.Nodes, n.Floating} {
+			for _, child := range list {
+				if found, ok := walk(child, ws); ok {
+					return found, true
+				}
+			}
+		}
+		return "", false
+	}
+	ws, ok := walk(root, "")
+	switch {
+	case !ok:
+		return "", ErrNotFound
+	case ws == scratchpad:
+		return "", nil
+	}
+	return ws, nil
+}
+
+// holds reports whether a window node carries the identity.
+func (c ipc) holds(n i3Node, w WindowID) bool {
+	if c.byRole && w.Role != "" && n.Props != nil && n.Props.Role == w.Role {
+		return true
+	}
+	return w.Marker != "" && strings.Contains(n.Name, w.Marker)
 }
 
 // Snapshot walks the live tree. Floating windows are not part of a tiling

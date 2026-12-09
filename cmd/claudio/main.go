@@ -439,6 +439,24 @@ func runWM(args []string) error {
 			return err
 		}
 		return m.Focus(ids[0])
+	case "where":
+		loc, ok := m.(wm.Locator)
+		if !ok {
+			return fmt.Errorf("%s cannot tell which workspace holds a window", m.Name())
+		}
+		ids, err := windows()
+		if err != nil {
+			return err
+		}
+		ws, err := loc.Workspace(ids[0])
+		if err != nil {
+			return err
+		}
+		if ws == "" {
+			ws = "(scratchpad)"
+		}
+		fmt.Println(ws)
+		return nil
 	case "snapshot":
 		lm, ok := m.(wm.LayoutManager)
 		if !ok {
@@ -587,6 +605,7 @@ Usage:
   claudio hook ticket         (run by claudio's status hook) offer a title when a prompt names a new issue key
   claudio wm [status]          window manager claudio detected and what it can do
   claudio wm focus <id|role>   bring a session window to the front
+  claudio wm where <id|role>   print the workspace that holds a session window
   claudio wm snapshot <id|role>...      print the layout of the workspaces holding those windows (JSON)
   claudio wm restore <file> [workspace] switch to an empty workspace prepared with a saved layout
   claudio hooks install       report working / waiting / done per session (adds hooks to Claude's settings)
