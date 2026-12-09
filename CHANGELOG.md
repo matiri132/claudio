@@ -8,6 +8,105 @@ once tagged releases start. Until then everything lives under `[Unreleased]`.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-09
+
+Session identity: a colour per client and project on windows, lists and
+the status line; tickets in titles, kept current from the prompt; a
+migration for existing sessions; notifications that say where the session
+is and take you there.
+
+### Added
+
+- Client headers. Every session window claudio opens gets a title bar in
+  its client's colour, with the client in bold, the tickets and the summary
+  (i3 and sway). It updates when the title, the tickets or the colour
+  change, and it also appears on windows opened by claudio 2.0.
+- The same client badge, in the same colour, at the start of Claude Code's
+  status line, for every session claudio knows about.
+- Clients come from the folder: `[clients] roots` (default
+  `~/clientes/*`). Colours come from a fixed palette by name, from
+  `[clients.colors]`, or from claudio.
+- Project names in the project and session lists are drawn in their
+  colour. Every project uses its client's colour until it is given its own.
+- `:color` opens a palette picker for the project under the cursor: Enter
+  for that project, `c` for its whole client, `r` back to the client's
+  colour. `:color #rrggbb`, `:color client #rrggbb` and `reset` do the same
+  without the picker.
+- `Client` and `Colour` rows in the session describe card; the colour
+  row says where it comes from.
+- `[terminal] set_header = false` turns the window headers off.
+
+- `TICKET` column in the session list: the main ticket and `+N` when the
+  session has more. The `TITLE` column shows the summary alone, so it no
+  longer loses its width to issue keys.
+- `:ticket add KEY..`, `:ticket rm KEY..` and `:ticket main KEY` add or
+  remove tickets of the session under the cursor, or make one the main
+  ticket, without retyping the title. `:ticket` alone lists them. Keys can
+  be typed in lower case.
+- `:handoff KEY.. :: <focus>` gives the new session only those tickets;
+  `:handoff :: <focus>` gives it none. Without the prefix it still inherits
+  every ticket of the source session.
+
+- Titles that follow the ticket: when you type an issue key the session's
+  title does not have, Claude asks whether to add it, with a proposal
+  (`ACME-118` plus the current summary). On yes it runs
+  `claudio title`. Each key is asked about once per session; lists of
+  keys, standards (`UTF-8`), versions (`EKS-1.29`) and lower-case words
+  are ignored. `[titles] ask_on_ticket = false` turns it off.
+- `claudio title [--session <id>] <title>` sets a session's title from
+  the command line (from inside a Claude session, that session's), and
+  redraws its window header and status line badge.
+
+- `claudio migrate`: estimates a title with tickets for the sessions active
+  in the last 14 days (`--days N`) from what they contain, and writes an
+  editable plan without changing anything. `claudio migrate --apply`
+  writes the titles (a running session's when it stops), updates the
+  installed status line and hook scripts, and logs the previous titles.
+
+- Notifications say where the session is: on i3 and sway the title starts
+  with the workspace of the session's window, `(2) acme-api: finished`.
+- Clicking a notification takes you to the session's window, switching to
+  its workspace. Needs `notify-send` with `--action` and a notification
+  daemon that runs the default action on click (dunst:
+  `mouse_left_click = do_action, close_current`).
+- `claudio wm where <id|role>` prints the workspace that holds a session
+  window; `claudio wm` lists the new `workspaces` capability.
+
+- `claudio wm`: shows the window manager claudio detected and what it can
+  do. `claudio wm focus`, `snapshot` and `restore` focus a session window,
+  print the layout of the workspaces holding some session windows, and
+  prepare an empty workspace so those windows reopen in the same places
+  and sizes (i3).
+- Session windows opened in terminator carry a `WM_WINDOW_ROLE` of
+  `claudio-<session id>`. A custom `[terminal] command` can use `{role}`.
+
+### Changed
+
+- `claudio init` updates the installed status line and status hook scripts
+  to the current version instead of leaving the old ones.
+
+- Focusing a running session matches its window by role first, which does
+  not depend on the window title, and by the title marker second.
+
+### Fixed
+
+- Coloured text in a table cell no longer shifts the columns after it or
+  cuts the selection highlight short. claudio now carries its own copy of
+  the table component (`internal/tui/table`, MIT, from Bubbles v1.0.0)
+  with ANSI-aware truncation.
+
+- Sessions launched from a claudio that runs inside a Claude Code
+  background session no longer register under that session's job and take
+  its name. `claudio run` now also drops `CLAUDE_JOB_DIR`,
+  `CLAUDE_CODE_HOST_SHORT_TEMP_DIRS` and every `CLAUDE_CODE_CHILD_*`
+  variable.
+
+- claudio recognised its own status line and status hooks only when
+  `XDG_DATA_HOME` had the same value as when they were installed. From a
+  shell without that variable, `claudio init` installed a second copy and
+  pointed Claude at it. They are now recognised by name in any folder,
+  and refreshed where they are.
+
 ## [2.0.0] - 2026-12-01
 
 Features brought over from betools, a per-pull-request validation method
