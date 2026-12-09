@@ -119,6 +119,34 @@ else
   bad "migrate dry run (exit $code)" "$out"
 fi
 
+# Issue key in a prompt: the status hook asks claudio, which asks Claude to
+# offer a title; `claudio title`, run from inside that session, sets it and
+# defers the transcript write. No window manager: nothing on the desktop.
+tid=77777777-7777-4777-8777-777777777777
+tdir="$SBX/home/.claude/projects/-smoke-ticket"
+mkdir -p "$tdir"
+printf '%s\n' \
+  '{"type":"user","cwd":"/smoke/ticket","sessionId":"'"$tid"'","message":{"role":"user","content":"hola"}}' \
+  '{"type":"ai-title","aiTitle":"Revisar el ETL","sessionId":"'"$tid"'"}' > "$tdir/$tid.jsonl"
+ln -sf "$BIN" "$SBX/bin/claudio"
+nowm=(env -u I3SOCK -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE -u DISPLAY -u WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=)
+payload='{"session_id":"'"$tid"'","transcript_path":"'"$tdir/$tid.jsonl"'","cwd":"/smoke/ticket","hook_event_name":"UserPromptSubmit","prompt":"Comenta el ticket ACME-118"}'
+hook_out="$(printf '%s' "$payload" | CLAUDIO_TRY_LEVEL=1 sandbox_run "$SBX" "${nowm[@]}" sh "$REPO/internal/status/hook.sh" UserPromptSubmit)"
+hook_again="$(printf '%s' "$payload" | CLAUDIO_TRY_LEVEL=1 sandbox_run "$SBX" "${nowm[@]}" sh "$REPO/internal/status/hook.sh" UserPromptSubmit)"
+title_out="$(CLAUDE_CODE_SESSION_ID="$tid" CLAUDIO_TRY_LEVEL=1 sandbox_run "$SBX" "${nowm[@]}" "$BIN" title 'ACME-118 Revisar el ETL' 2>&1)"; code=$?
+if grep -q "^claudio: the user's message mentions ACME-118" <<<"$hook_out" \
+   && grep -q "claudio title --session $tid 'ACME-118 Revisar el ETL'" <<<"$hook_out" \
+   && [ -z "$hook_again" ] \
+   && [ "$(cat "$SBX/home/.cache/claudio/status/$tid" 2>/dev/null)" = working ] \
+   && [ "$code" -eq 0 ] \
+   && [ "$(cat "$SBX/home/.cache/claudio/title-pending/$tid" 2>/dev/null)" = "ACME-118 Revisar el ETL" ] \
+   && ! grep -q custom-title "$tdir/$tid.jsonl" \
+   && [ -s "$SBX/home/.cache/claudio/labels/$tid.json" ]; then
+  pass "ticket in a prompt: hook asks once, claudio title defers the write and relabels"
+else
+  bad "ticket in a prompt (title exit $code)" "hook: ${hook_out:0:120} | again: ${hook_again:0:60} | title: $title_out"
+fi
+
 out="$(run no-such-command 2>&1)"; code=$?
 [ "$code" -eq 2 ] && pass "unknown subcommand exits 2" || bad "unknown subcommand exit code $code" "$out"
 

@@ -6,8 +6,14 @@
 # as a single word, so claudio can show working / waiting / done per session.
 #
 # It must stay fast and silent: it runs after every tool call, and anything
-# it prints on SessionStart or UserPromptSubmit would be added to Claude's
+# it prints on SessionStart or UserPromptSubmit is added to Claude's
 # context. It always exits 0 so it can never block a session.
+#
+# The one thing it prints: when a prompt holds something shaped like an
+# issue key, `claudio hook ticket` may answer with a request for Claude to
+# offer the user a session title with that key. Only an answer that starts
+# with "claudio:" is passed on; an old claudio without the command, or any
+# error, prints nothing.
 
 event="$1"
 payload=$(cat)
@@ -25,7 +31,14 @@ put() { printf '%s\n' "$1" > "$file.tmp.$$" 2>/dev/null && mv -f "$file.tmp.$$" 
 
 case "$event" in
   SessionStart)     put idle ;;
-  UserPromptSubmit) put working ;;
+  UserPromptSubmit)
+    put working
+    case "$payload" in
+      *[A-Z][A-Z]*-[0-9]*)
+        bin=$(command -v claudio 2>/dev/null) || exit 0
+        out=$(printf '%s' "$payload" | "$bin" hook ticket 2>/dev/null) || exit 0
+        case "$out" in "claudio: "*) printf '%s\n' "$out" ;; esac ;;
+    esac ;;
   PostToolUse)      put working ;;
   Stop)             put done ;;
   SessionEnd)       rm -f "$file" 2>/dev/null ;;

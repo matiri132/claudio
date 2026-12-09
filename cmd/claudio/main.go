@@ -81,6 +81,17 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "title":
+			if err := runTitle(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "claudio title:", err)
+				os.Exit(1)
+			}
+			return
+		case "hook":
+			// Called by claudio's own Claude Code hooks; it never fails
+			// loudly, so it cannot get in the way of a session.
+			_ = runHook(os.Args[2:])
+			return
 		case "wm":
 			if err := runWM(os.Args[2:]); err != nil {
 				fmt.Fprintln(os.Stderr, "claudio wm:", err)
@@ -572,6 +583,8 @@ Usage:
   claudio statusline status   show install state + last cached data
   claudio migrate [--days N] [--plan FILE]  estimate titles with tickets for recent sessions; writes an editable plan, changes nothing
   claudio migrate --apply [FILE]           apply the plan, update the installed scripts, log the previous titles
+  claudio title [--session <id>] <title>   set a session's title; from inside a Claude session, that session
+  claudio hook ticket         (run by claudio's status hook) offer a title when a prompt names a new issue key
   claudio wm [status]          window manager claudio detected and what it can do
   claudio wm focus <id|role>   bring a session window to the front
   claudio wm snapshot <id|role>...      print the layout of the workspaces holding those windows (JSON)
