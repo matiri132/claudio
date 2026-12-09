@@ -8,11 +8,17 @@ import (
 	"github.com/matiri132/claudio/internal/metadata"
 	"github.com/matiri132/claudio/internal/notify"
 	"github.com/matiri132/claudio/internal/pathutil"
+	"github.com/matiri132/claudio/internal/wm"
 )
 
 // Desktop notifications when a session starts waiting for the user or
 // finishes its turn. They only fire while claudio is open: claudio is what
 // watches the status files.
+//
+// Where the window manager can tell (i3, sway), the title starts with the
+// workspace that holds the session's window, "(2) acme-api: finished".
+// Where it can focus windows, clicking the notification brings the
+// session's window to the front, switching to its workspace.
 
 type notifyFailedMsg struct{ err error }
 
@@ -47,7 +53,17 @@ func init() {
 		}
 		sender := notify.Sender{Command: cfg.Notify.Command}
 		return func() tea.Msg {
+			m := wm.Detect(focusEnv())
+			if len(wm.Capabilities(m)) > 0 {
+				sender.OnClick = func(e notify.Event) { _ = m.Focus(wm.ForSession(e.SessionID)) }
+			}
+			loc, _ := m.(wm.Locator)
 			for _, e := range events {
+				if loc != nil {
+					if ws, err := loc.Workspace(wm.ForSession(e.SessionID)); err == nil {
+						e = e.OnWorkspace(ws)
+					}
+				}
 				if err := sender.Send(e); err != nil {
 					return notifyFailedMsg{err: err}
 				}

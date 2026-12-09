@@ -11,6 +11,7 @@ import (
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/notify"
+	"github.com/matiri132/claudio/internal/wm"
 )
 
 func groupWith(status string) []domain.Group {
@@ -144,4 +145,34 @@ func runNotifyOnly(cfg config.Config, groups []domain.Group) tea.Msg {
 		return nil
 	}
 	return msg
+}
+
+// On i3 the title says which workspace holds the session's window.
+func TestNotifyNamesTheWorkspace(t *testing.T) {
+	saved, savedEnv := notifyTracker, focusEnv
+	t.Cleanup(func() { notifyTracker, focusEnv = saved, savedEnv })
+	notifyTracker = notify.NewTracker()
+	tree := `{"type":"root","nodes":[{"type":"workspace","name":"3","nodes":[
+	  {"type":"con","window":7,"name":"acme-api [s1]","window_properties":{"window_role":"claudio-s1"}}]}]}`
+	focusEnv = func() wm.Env {
+		return wm.Env{
+			Getenv:   func(k string) string { return map[string]string{"XDG_CURRENT_DESKTOP": "i3"}[k] },
+			LookPath: func(name string) (string, error) { return "/usr/bin/" + name, nil },
+			Run: func(name string, args ...string) (string, error) {
+				if len(args) == 2 && args[1] == "get_tree" {
+					return tree, nil
+				}
+				return `[{"success":true}]`, nil
+			},
+		}
+	}
+	command, sent := recorder(t)
+	cfg := config.Default()
+	cfg.Notify.Command = command
+
+	runCmd(runLoadedObservers(cfg, groupWith(domain.StatusWorking)))
+	runCmd(runLoadedObservers(cfg, groupWith(domain.StatusWaiting)))
+	if got := sent(); !strings.Contains(got, "(3) acme-api: needs your answer|") {
+		t.Fatalf("workspace missing from the title, recorder has %q", got)
+	}
 }

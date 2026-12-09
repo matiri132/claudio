@@ -89,6 +89,16 @@ type Decorator interface {
 	Decorate(w WindowID, d Decoration) error
 }
 
+// Locator is the optional capability of telling which workspace holds a
+// window, so messages about a session can say where it is.
+type Locator interface {
+	// Workspace returns the name of the workspace that holds the window as
+	// the user sees it ("2", "7 docs"). It returns ErrNotFound when no
+	// window carries the identity, and "" with no error for a window that
+	// is on no workspace (i3's scratchpad).
+	Workspace(w WindowID) (string, error)
+}
+
 // Layout is the arrangement of claudio's windows on one workspace, in a
 // form that belongs to claudio and not to any window manager.
 type Layout struct {
@@ -189,6 +199,9 @@ func Capabilities(m Manager) []string {
 	}
 	if _, ok := m.(Decorator); ok {
 		caps = append(caps, "headers")
+	}
+	if _, ok := m.(Locator); ok {
+		caps = append(caps, "workspaces")
 	}
 	return caps
 }

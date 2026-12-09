@@ -3,6 +3,7 @@ package notify
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/matiri132/claudio/internal/domain"
@@ -104,17 +105,78 @@ func TestArgv(t *testing.T) {
 
 func TestSend(t *testing.T) {
 	var got []string
-	s := Sender{run: func(argv []string) error { got = argv; return nil }}
+	s := Sender{run: func(argv []string) (string, error) { got = argv; return "", nil }}
 	if err := s.Send(Event{Title: "t", Body: "b"}); err != nil || got[0] != "notify-send" {
 		t.Errorf("Send: err=%v argv=%q", err, got)
 	}
 	boom := errors.New("boom")
-	s.run = func([]string) error { return boom }
+	s.run = func([]string) (string, error) { return "", boom }
 	if err := s.Send(Event{}); !errors.Is(err, boom) {
 		t.Errorf("error not returned: %v", err)
 	}
 	missing := Sender{Command: []string{"claudio-no-such-notifier"}}
 	if err := missing.Send(Event{Title: "t"}); err == nil {
 		t.Error("missing notifier: want an error")
+	}
+}
+
+func TestOnWorkspace(t *testing.T) {
+	e := Event{Title: "acme-api: finished"}
+	if got := e.OnWorkspace("2").Title; got != "(2) acme-api: finished" {
+		t.Errorf("title = %q", got)
+	}
+	if got := e.OnWorkspace(" ").Title; got != e.Title {
+		t.Errorf("empty workspace changed the title: %q", got)
+	}
+}
+
+func TestClickableNotification(t *testing.T) {
+	clicked := make(chan Event, 1)
+	reply := make(chan string, 1)
+	var argv []string
+	s := Sender{
+		OnClick: func(e Event) { clicked <- e },
+		actions: func() bool { return true },
+		run: func(a []string) (string, error) {
+			argv = a
+			return <-reply, nil // notify-send waits until the user acts
+		},
+	}
+	e := Event{SessionID: "s1", Title: "(2) acme-api: finished", Body: "b"}
+	done := make(chan error, 1)
+	go func() { done <- s.Send(e) }()
+	if err := <-done; err != nil {
+		t.Fatal(err) // returned before the click
+	}
+	reply <- "default\n"
+	if got := <-clicked; got.SessionID != "s1" {
+		t.Errorf("clicked event = %+v", got)
+	}
+	want := []string{"notify-send", "--app-name=claudio", "--urgency=normal", "--action=default=Go to session", "--", "(2) acme-api: finished", "b"}
+	if !reflect.DeepEqual(argv, want) {
+		t.Errorf("argv = %q, want %q", argv, want)
+	}
+
+	// Dismissed: notify-send prints nothing, no click.
+	s.OnClick = func(Event) { t.Error("dismissed notification counted as a click") }
+	finished := make(chan struct{})
+	s.run = func([]string) (string, error) { defer close(finished); return "", nil }
+	_ = s.Send(e)
+	<-finished
+}
+
+func TestNotClickable(t *testing.T) {
+	onClick := func(Event) {}
+	cases := map[string]Sender{
+		"no handler":      {actions: func() bool { return true }},
+		"custom command":  {Command: []string{"my-notifier"}, OnClick: onClick, actions: func() bool { return true }},
+		"old notify-send": {OnClick: onClick, actions: func() bool { return false }},
+	}
+	for name, s := range cases {
+		for _, a := range s.Argv(Event{Title: "t"}) {
+			if strings.HasPrefix(a, "--action") {
+				t.Errorf("%s: argv has %q", name, a)
+			}
+		}
 	}
 }
