@@ -8,9 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/matiri132/claudio/internal/tui/table"
 
 	"github.com/matiri132/claudio/internal/claudefs"
 	"github.com/matiri132/claudio/internal/config"
@@ -656,7 +657,7 @@ func (v *SessionsView) spawnSelected() tea.Cmd {
 		cwd = s.ProjectDecoded
 	}
 	v.refreshing = true
-	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID, v.windowTitle(*s)), spinnerTickCmd())
+	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID, v.windowTitle(*s), displayTitle(*s)), spinnerTickCmd())
 }
 
 func (v *SessionsView) handleYes() tea.Cmd {
@@ -861,9 +862,9 @@ func markLive(sessions []domain.SessionSummary, live []procs.LiveProcess) {
 	}
 }
 
-func resumeCmd(cfg config.Config, cwd, sessionID, windowTitle string) tea.Cmd {
+func resumeCmd(cfg config.Config, cwd, sessionID, windowTitle, title string) tea.Cmd {
 	return func() tea.Msg {
-		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, SessionID: sessionID, WindowTitle: windowTitle})
+		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, SessionID: sessionID, WindowTitle: windowTitle, Title: title})
 		return resumeMsg{sessionID: sessionID, err: err}
 	}
 }

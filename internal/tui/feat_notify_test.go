@@ -51,8 +51,11 @@ func TestNotifyObserver(t *testing.T) {
 	cfg := config.Default()
 	cfg.Notify.Command = command
 
-	if cmd := runLoadedObservers(cfg, groupWith(domain.StatusWorking)); cmd != nil {
-		t.Fatal("first load must not notify")
+	// Other observers (window headers) may return work; what matters here
+	// is that nothing is sent to the notifier.
+	runCmd(runLoadedObservers(cfg, groupWith(domain.StatusWorking)))
+	if got := sent(); got != "" {
+		t.Fatalf("first load must not notify, recorder has %q", got)
 	}
 	runCmd(runLoadedObservers(cfg, groupWith(domain.StatusWaiting)))
 	if got := sent(); !strings.Contains(got, "acme-api: needs your answer|nightly ETL retries|") {
@@ -75,17 +78,16 @@ func TestNotifyDisabled(t *testing.T) {
 	cfg.Notify.Enabled = &off
 
 	runLoadedObservers(cfg, groupWith(domain.StatusWorking))
-	if cmd := runLoadedObservers(cfg, groupWith(domain.StatusWaiting)); cmd != nil {
-		t.Fatal("disabled: no command expected")
-	}
+	runCmd(runLoadedObservers(cfg, groupWith(domain.StatusWaiting)))
 	if sent() != "" {
 		t.Fatalf("disabled but sent %q", sent())
 	}
 	// Turning it on later must not replay the transition that was skipped.
 	on := true
 	cfg.Notify.Enabled = &on
-	if cmd := runLoadedObservers(cfg, groupWith(domain.StatusWaiting)); cmd != nil {
-		t.Fatal("no new transition: no command expected")
+	runCmd(runLoadedObservers(cfg, groupWith(domain.StatusWaiting)))
+	if got := sent(); got != "" {
+		t.Fatalf("no new transition: nothing must be sent, recorder has %q", got)
 	}
 }
 
@@ -97,7 +99,7 @@ func TestNotifyFailureWarnsOnce(t *testing.T) {
 	cfg.Notify.Command = []string{"claudio-no-such-notifier"}
 
 	runLoadedObservers(cfg, groupWith(domain.StatusWorking))
-	msg := runCmd(runLoadedObservers(cfg, groupWith(domain.StatusWaiting)))
+	msg := runNotifyOnly(cfg, groupWith(domain.StatusWaiting))
 	if _, ok := msg.(notifyFailedMsg); !ok {
 		t.Fatalf("missing notifier: msg = %T, want notifyFailedMsg", msg)
 	}
@@ -120,4 +122,26 @@ func TestNotifyConfigDefaultsOn(t *testing.T) {
 	if (config.NotifyConfig{Enabled: &off}).On() {
 		t.Error("enabled = false ignored")
 	}
+}
+
+// runNotifyOnly runs the observers and returns the notifier's message,
+// skipping what other observers return.
+func runNotifyOnly(cfg config.Config, groups []domain.Group) tea.Msg {
+	cmd := runLoadedObservers(cfg, groups)
+	if cmd == nil {
+		return nil
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			if c == nil {
+				continue
+			}
+			if m, ok := c().(notifyFailedMsg); ok {
+				return m
+			}
+		}
+		return nil
+	}
+	return msg
 }

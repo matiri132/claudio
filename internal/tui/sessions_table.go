@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/charmbracelet/bubbles/table"
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/matiri132/claudio/internal/tui/table"
 
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/pathutil"
@@ -25,7 +26,7 @@ func (v *SessionsView) rebuildTable() {
 	case modeDetail, modeDescribeSession, modeConfirmDelete:
 		cols = detailColumns(v.width)
 		if v.selected != nil {
-			rows = detailRows(v.selected.Sessions)
+			rows = v.detailRows(v.selected.Sessions)
 		}
 	case modeTrash, modeConfirmRestore:
 		cols = trashColumns(v.width)
@@ -306,8 +307,15 @@ func detailColumns(termWidth int) []table.Column {
 	return scaleCols(base, tableInterior(termWidth, len(base)), []int{1, 2, 4}, []int{10, 15, 20})
 }
 
-func detailRows(ss []domain.SessionSummary) []table.Row {
+func (v *SessionsView) detailRows(ss []domain.SessionSummary) []table.Row {
 	rows := make([]table.Row, 0, len(ss))
+	project := ""
+	if v.selected != nil {
+		project = pathutil.FriendlyName(v.selected.Path)
+		if v.meta != nil {
+			project = v.meta.DisplayName(v.selected.Path, project)
+		}
+	}
 	for _, s := range ss {
 		marker := sessionMarker(s)
 		ctx := "—"
@@ -316,7 +324,7 @@ func detailRows(ss []domain.SessionSummary) []table.Row {
 		}
 		rows = append(rows, table.Row{
 			marker,
-			truncate(pathutil.FriendlyName(s.DisplayPath()), 17),
+			colorName(truncate(pathutil.FriendlyName(s.DisplayPath()), 17), v.colorOf(s.DisplayPath(), project).Background),
 			truncate(pathutil.Display(s.DisplayPath()), 27),
 			ticketCell(s),
 			truncate(titleCell(s), 31),

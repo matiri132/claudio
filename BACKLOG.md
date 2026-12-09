@@ -140,10 +140,9 @@ Smaller UX/quality-of-life improvements.
 - **1Hz clock in status bar** — the status bar lost its timestamp when
   the spinner was added. Add it back via a 1Hz tick if the user wants
   a permanent "last refreshed at".
-- **Color in table cells** — the live `●` marker is plain because
-  bubbles/table v1's `runewidth.Truncate` is not ANSI-aware. Either fork
-  bubbles or write our own table renderer to restore the green dot
-  inside cells.
+- **Green live dot** — the live `●` marker is still plain. Cells can carry
+  colour now (`internal/tui/table`, the project names use it), so this is
+  only a matter of styling the marker.
 - **Per-line virtual column expansion** — when the terminal is wider
   than necessary, instead of giving 100% of the slack to the few flex
   columns, distribute it across more columns to keep things balanced.
@@ -151,10 +150,8 @@ Smaller UX/quality-of-life improvements.
   status is only visible via the top "Starred" panel and by toggling
   with `s`. Adding a leading ★ in the session detail rows would make
   starred sessions identifiable while browsing inside a project group
-  (today, you have to drill back out to see the panel). Blocked on the
-  same ANSI-aware truncate issue as the live-dot color: bubbles/table v1
-  uses `runewidth.Truncate` so we can't safely embed a styled glyph in
-  a cell without breaking column widths.
+  (today, you have to drill back out to see the panel). No longer
+  blocked: `internal/tui/table` truncates styled cells correctly.
 - **Starred panel: more than 9 with paging** — `1`-`9` covers the
   common case but power users may pin >9. Could add `0` to scroll the
   panel one page, or surface paging arrows in the panel header.

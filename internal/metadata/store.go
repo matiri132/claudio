@@ -10,6 +10,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/matiri132/claudio/internal/clients"
 	"github.com/matiri132/claudio/internal/pathutil"
 )
 
@@ -22,11 +23,14 @@ type Entry struct {
 	Tag     string   `toml:"tag,omitempty"`
 	Groups  []string `toml:"groups,omitempty"`
 	Members []string `toml:"members,omitempty"`
+	// Color is the project's own colour ("#7aa2f7"); empty means the
+	// colour of its client.
+	Color string `toml:"color,omitempty"`
 }
 
 func (e Entry) IsEmpty() bool {
 	return e.Name == "" && e.Notes == "" && e.Tag == "" &&
-		len(e.Groups) == 0 && len(e.Members) == 0
+		len(e.Groups) == 0 && len(e.Members) == 0 && e.Color == ""
 }
 
 // UserGroup is a user-defined supergroup that gathers multiple auto-detected
@@ -75,6 +79,7 @@ type Store struct {
 	sessions map[string]SessionEntry
 	roadmap  map[string]RoadmapEntry
 	ui       UIPrefs
+	clients  map[string]ClientEntry
 }
 
 type fileSchema struct {
@@ -83,6 +88,12 @@ type fileSchema struct {
 	Sessions map[string]SessionEntry `toml:"sessions"`
 	Roadmap  map[string]RoadmapEntry `toml:"roadmap"`
 	UI       UIPrefs                 `toml:"ui"`
+	Clients  map[string]ClientEntry  `toml:"clients,omitempty"`
+}
+
+// ClientEntry is what the user chose for a client from claudio (:color).
+type ClientEntry struct {
+	Color string `toml:"color,omitempty"`
 }
 
 func Path() string {
@@ -98,6 +109,7 @@ func Load() (*Store, error) {
 		groups:   map[string]UserGroup{},
 		sessions: map[string]SessionEntry{},
 		roadmap:  map[string]RoadmapEntry{},
+		clients:  map[string]ClientEntry{},
 	}
 	data, err := os.ReadFile(Path())
 	if err != nil {
@@ -123,6 +135,9 @@ func Load() (*Store, error) {
 		s.roadmap = fs.Roadmap
 	}
 	s.ui = fs.UI
+	if fs.Clients != nil {
+		s.clients = fs.Clients
+	}
 	return s, nil
 }
 
@@ -136,7 +151,7 @@ func (s *Store) Save() error {
 		return err
 	}
 	enc := toml.NewEncoder(tmp)
-	if err := enc.Encode(fileSchema{Projects: s.entries, Groups: s.groups, Sessions: s.sessions, Roadmap: s.roadmap, UI: s.ui}); err != nil {
+	if err := enc.Encode(fileSchema{Projects: s.entries, Groups: s.groups, Sessions: s.sessions, Roadmap: s.roadmap, UI: s.ui, Clients: s.clients}); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmp.Name())
 		return err
@@ -145,6 +160,72 @@ func (s *Store) Save() error {
 		return err
 	}
 	return os.Rename(tmp.Name(), p)
+}
+
+// ----- client colours -----
+
+// ClientColor returns the colour chosen for a client with :color, or "".
+func (s *Store) ClientColor(name string) string {
+	if s == nil {
+		return ""
+	}
+	return s.clients[name].Color
+}
+
+// ClientColors returns every colour chosen with :color.
+func (s *Store) ClientColors() map[string]string {
+	out := map[string]string{}
+	if s == nil {
+		return out
+	}
+	for k, v := range s.clients {
+		if v.Color != "" {
+			out[k] = v.Color
+		}
+	}
+	return out
+}
+
+// ColorChoices returns the client and project colours set from claudio.
+func (s *Store) ColorChoices() clients.Chosen {
+	return clients.Chosen{Clients: s.ClientColors(), Projects: s.ProjectColors()}
+}
+
+// ProjectColors returns every project colour set with :color, by path.
+func (s *Store) ProjectColors() map[string]string {
+	out := map[string]string{}
+	if s == nil {
+		return out
+	}
+	for path, e := range s.entries {
+		if e.Color != "" {
+			out[path] = e.Color
+		}
+	}
+	return out
+}
+
+// SetProjectColor stores a project's own colour; "" goes back to the
+// colour of its client.
+func (s *Store) SetProjectColor(path, color string) error {
+	e := s.entries[path]
+	e.Color = color
+	if e.IsEmpty() {
+		delete(s.entries, path)
+	} else {
+		s.entries[path] = e
+	}
+	return s.Save()
+}
+
+// SetClientColor stores a client's colour; "" goes back to the default.
+func (s *Store) SetClientColor(name, color string) error {
+	if color == "" {
+		delete(s.clients, name)
+	} else {
+		s.clients[name] = ClientEntry{Color: color}
+	}
+	return s.Save()
 }
 
 // ----- display-name overrides -----

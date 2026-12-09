@@ -15,6 +15,18 @@ type Config struct {
 	Claude   ClaudeConfig   `toml:"claude"`
 	New      NewConfig      `toml:"new"`
 	Notify   NotifyConfig   `toml:"notify"`
+	Clients  ClientsConfig  `toml:"clients"`
+}
+
+// ClientsConfig tells which client a session belongs to, from its folder.
+type ClientsConfig struct {
+	// Roots are folders whose direct children are clients:
+	// "~/clientes/*" makes ~/clientes/acme/api a session of client "acme".
+	// Only a trailing "/*" is supported.
+	Roots []string `toml:"roots"`
+	// Colors fixes a client's colour ("#7aa2f7"). Clients without an entry
+	// get one from a fixed palette, chosen by name.
+	Colors map[string]string `toml:"colors,omitempty"`
 }
 
 // NotifyConfig controls desktop notifications about session status.
@@ -47,7 +59,13 @@ type TerminalConfig struct {
 	// project, the session title and a marker claudio uses to find the
 	// window again. Nil means "not set", which is on.
 	SetTitle *bool `toml:"set_title,omitempty"`
+	// SetHeader gives every session window a header in its client's
+	// colour, where the window manager supports it. Nil means on.
+	SetHeader *bool `toml:"set_header,omitempty"`
 }
+
+// Headers reports whether session windows get a client header.
+func (t TerminalConfig) Headers() bool { return t.SetHeader == nil || *t.SetHeader }
 
 // LabelsWindows reports whether session windows get a title from claudio.
 func (t TerminalConfig) LabelsWindows() bool { return t.SetTitle == nil || *t.SetTitle }
@@ -81,7 +99,8 @@ func Default() Config {
 			Limit5h: defaultLimit5h,
 			Limit7d: defaultLimit7d,
 		},
-		New: NewConfig{DefaultBase: "~/"},
+		New:     NewConfig{DefaultBase: "~/"},
+		Clients: ClientsConfig{Roots: []string{"~/clientes/*"}},
 	}
 }
 

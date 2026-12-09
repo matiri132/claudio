@@ -72,6 +72,7 @@ func startHandoff(cfg config.Config, s domain.SessionSummary, focus string) tea.
 			Name:         res.Title,
 			PromptFile:   promptFile,
 			WindowTitle:  newWindowTitle(cfg, src.Cwd, res.Title, res.NewSessionID),
+			Title:        res.Title,
 		})
 		if err != nil {
 			_ = os.Remove(promptFile)
