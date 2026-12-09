@@ -16,7 +16,18 @@ type Config struct {
 	New      NewConfig      `toml:"new"`
 	Notify   NotifyConfig   `toml:"notify"`
 	Clients  ClientsConfig  `toml:"clients"`
+	Titles   TitlesConfig   `toml:"titles"`
 }
+
+// TitlesConfig controls how claudio helps keep session titles current.
+type TitlesConfig struct {
+	// AskOnTicket: when the user types an issue key the session's title
+	// lacks, Claude offers to add it. Nil means on.
+	AskOnTicket *bool `toml:"ask_on_ticket,omitempty"`
+}
+
+// AsksOnTicket reports whether Claude offers a title on new issue keys.
+func (t TitlesConfig) AsksOnTicket() bool { return t.AskOnTicket == nil || *t.AskOnTicket }
 
 // ClientsConfig tells which client a session belongs to, from its folder.
 type ClientsConfig struct {

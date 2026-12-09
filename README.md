@@ -65,6 +65,11 @@ way to resume any of them in a fresh terminal.
   does, so `claude --resume` shows the same name. The session list has a
   `TICKET` column with the main ticket (and `+N` for the rest), and
   `:ticket add | rm | main` edits them without retyping the title.
+- **Titles that follow the ticket** — when you type an issue key the
+  session's title does not have ("comment on ACME-118"), Claude asks
+  whether to add it to the title, with a proposal you can accept, edit or
+  decline. On yes it runs `claudio title`; each key is asked about once
+  per session. See [Ticket in a prompt](#ticket-in-a-prompt).
 - **Artifacts** — `a` (or `:artifacts`) on a session lists the files Claude
   created or edited in it, read from the transcript. Enter opens one with
   your desktop's default application, `e` in `$EDITOR`.
@@ -385,15 +390,56 @@ to `~/.config/claudio/statusline-backup.json` during install).
 `~/.local/share/claudio/status-hook.sh` and registers it in
 `~/.claude/settings.json` for six Claude Code hook events: `SessionStart`,
 `UserPromptSubmit`, `PostToolUse`, `Notification`, `Stop` and `SessionEnd`.
-The script writes one word per session to `~/.cache/claudio/status/<id>`;
-it prints nothing and always exits 0, so it cannot block or slow a session
-in any visible way. Only claudio's own entries are added and removed: hooks
+The script writes one word per session to `~/.cache/claudio/status/<id>`
+and always exits 0, so it cannot block or slow a session in any visible
+way. It prints nothing, except for the offer described below. Only claudio's own entries are added and removed: hooks
 you already have, on those events or others, are left as they are.
 
 Sessions started before the hooks were installed report nothing until they
 are restarted. A session whose process is gone never shows a status, even
 if its last word was "working". `claudio hooks status` shows what is
 installed; `claudio hooks uninstall` removes it.
+
+### Ticket in a prompt
+
+On `UserPromptSubmit`, when the prompt holds something shaped like an issue
+key, the status hook runs `claudio hook ticket`. claudio looks for keys the
+session's title does not have yet and, if there are any, prints a short
+request that Claude Code adds to Claude's context for that turn: ask the
+user, before working on the request, whether to set the title to the
+proposal (`ACME-118` plus the current summary; Claude writes a summary when
+there is none). If the user accepts, Claude runs:
+
+```bash
+claudio title --session <id> 'ACME-118 nightly ETL retries'
+```
+
+`claudio title` sets the title like `:title` does. In a running session it
+is shown at once by claudio, the window header and the status line, and
+written to the transcript when the session ends; `claude --resume` lists it
+from then on.
+
+What counts as a key: upper-case `PROJ-123` typed by you. Lower-case
+words (`web-01`), one-letter prefixes (`S3-2026`), standards and time zones
+(`UTF-8`, `ISO-8601`, `UTC-3`) and versions (`EKS-1.29`) do not. A prompt
+with more than three new keys is taken for a list and ignored. A title
+holds at most three keys. Each key is brought up once per session, whatever
+the answer (`~/.cache/claudio/ticket-asked/<id>`).
+
+Claude asks through its own question tool, so the answer is yours, but
+running `claudio title` still goes through Claude Code's permissions. To
+skip that second prompt, allow it in `~/.claude/settings.json`:
+`"permissions": {"allow": ["Bash(claudio title:*)"]}`.
+
+Turn it off with:
+
+```toml
+[titles]
+ask_on_ticket = false
+```
+
+Installed scripts are updated by `claudio init`; an older claudio on the
+`PATH` simply prints nothing.
 
 ## Architecture
 
