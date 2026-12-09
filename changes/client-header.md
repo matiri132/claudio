@@ -8,11 +8,25 @@
   status line, for every session claudio knows about.
 - Clients come from the folder: `[clients] roots` (default
   `~/clientes/*`). Colours come from a fixed palette by name, from
-  `[clients.colors]`, or from `:color #rrggbb` in claudio.
-- `Client` row in the session describe card.
+  `[clients.colors]`, or from claudio.
+- Project names in the project and session lists are drawn in their
+  colour. Every project uses its client's colour until it is given its own.
+- `:color` opens a palette picker for the project under the cursor: Enter
+  for that project, `c` for its whole client, `r` back to the client's
+  colour. `:color #rrggbb`, `:color client #rrggbb` and `reset` do the same
+  without the picker.
+- `Client` and `Colour` rows in the session describe card; the colour
+  row says where it comes from.
 - `[terminal] set_header = false` turns the window headers off.
 
 ### Changed
 
 - `claudio init` updates the installed status line and status hook scripts
   to the current version instead of leaving the old ones.
+
+### Fixed
+
+- Coloured text in a table cell no longer shifts the columns after it or
+  cuts the selection highlight short. claudio now carries its own copy of
+  the table component (`internal/tui/table`, MIT, from Bubbles v1.0.0)
+  with ANSI-aware truncation.

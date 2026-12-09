@@ -213,7 +213,7 @@ func labelSession(cfg config.Config, o launch.Options) {
 		title = o.Name
 	}
 	project := meta.DisplayName(o.Cwd, filepath.Base(o.Cwd))
-	label := sessionlabel.Build(cfg.Clients, meta.ClientColors(), o.Cwd, project, title)
+	label := sessionlabel.Build(cfg.Clients, meta.ColorChoices(), o.Cwd, project, title)
 	_ = sessionlabel.WriteStatus(id, label)
 	if cfg.Terminal.Headers() {
 		_ = sessionlabel.Decorate(wm.Detect(wm.SystemEnv()), id, label)

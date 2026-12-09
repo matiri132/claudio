@@ -29,7 +29,7 @@ type Label struct {
 // Build resolves the client of dir (project is the fallback name) and
 // splits title into tickets and summary. chosen holds the colours set from
 // claudio with :color.
-func Build(cfg config.ClientsConfig, chosen map[string]string, dir, project, title string) Label {
+func Build(cfg config.ClientsConfig, chosen clients.Chosen, dir, project, title string) Label {
 	title = titles.Normalize(title)
 	if title == "(untitled)" {
 		title = ""

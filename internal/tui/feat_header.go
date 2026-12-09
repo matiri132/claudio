@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"sync"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -39,7 +38,7 @@ type labelJob struct {
 }
 
 func pendingLabels(cfg config.Config, meta *metadata.Store, groups []domain.Group) []labelJob {
-	chosen := meta.ClientColors()
+	chosen := meta.ColorChoices()
 	labelsMu.Lock()
 	defer labelsMu.Unlock()
 	var jobs []labelJob
@@ -96,7 +95,7 @@ func init() {
 	RegisterSessionEnricher(func(sessions []domain.SessionSummary) {
 		cfg, _ := config.Load()
 		meta, _ := metadata.Load()
-		chosen := meta.ClientColors()
+		chosen := meta.ColorChoices()
 		m := make(map[string]clients.Client, len(sessions))
 		for _, s := range sessions {
 			dir := s.DisplayPath()
@@ -114,54 +113,6 @@ func init() {
 		if !ok {
 			return nil
 		}
-		return []CardLine{{Label: "Client:", Value: c.Name + "  " + c.Background}}
-	})
-
-	RegisterCommand(Command{
-		Names: []string{"color", "colour"},
-		Usage: ":color [#hex]",
-		Help:  "show or set the client colour under the cursor (#rrggbb, or reset)",
-		Run: func(a *App, rest string) tea.Cmd {
-			dir, project := "", ""
-			if s := a.Sessions().CursorSession(); s != nil {
-				dir, project = s.DisplayPath(), pathutil.FriendlyName(s.DisplayPath())
-			} else if g := a.Sessions().CursorGroup(); g != nil {
-				dir, project = g.Path, pathutil.FriendlyName(g.Path)
-			}
-			if dir == "" {
-				a.Sessions().Warn(":color needs a project or session under the cursor")
-				return nil
-			}
-			meta := a.Sessions().meta
-			if meta != nil {
-				project = meta.DisplayName(dir, project)
-			}
-			cfg := a.Config()
-			name := clients.Name(cfg.Clients, dir, project)
-			current := clients.Resolve(cfg.Clients, meta.ClientColors(), dir, project)
-			switch rest {
-			case "":
-				a.Sessions().Info(fmt.Sprintf("client %s: %s", name, current.Background))
-				return nil
-			case "reset":
-				return func() tea.Msg {
-					if err := meta.SetClientColor(name, ""); err != nil {
-						return ResultMsg{Err: "color: " + err.Error()}
-					}
-					return ResultMsg{Info: "client " + name + " back to its default colour", Reload: true}
-				}
-			}
-			color, ok := clients.NormalizeColor(rest)
-			if !ok {
-				a.Sessions().Warn(":color #rrggbb  (for example :color #7aa2f7), or :color reset")
-				return nil
-			}
-			return func() tea.Msg {
-				if err := meta.SetClientColor(name, color); err != nil {
-					return ResultMsg{Err: "color: " + err.Error()}
-				}
-				return ResultMsg{Info: "client " + name + " is now " + color, Reload: true}
-			}
-		},
+		return []CardLine{{Label: "Client:", Value: c.Name}, {Label: "Colour:", Value: c.Background + "  (" + colorSourceText[c.Source] + ")"}}
 	})
 }

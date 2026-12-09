@@ -119,17 +119,13 @@ func TestHeaderForLiveSessions(t *testing.T) {
 func TestColorCommandRedecorates(t *testing.T) {
 	app, calls := headerApp(t)
 	observe(app)
-	cursorOn1111(t, app)
+	cursorOn1111(t, app) // session list of acme-api: :color acts on that project
 
-	exec1(t, app, "color")
-	if !strings.Contains(app.View(), "client acme-api: #") {
-		t.Errorf(":color must show the current colour:\n%s", app.View())
-	}
 	if exec1(t, app, "color purple"); !strings.Contains(app.View(), ":color #rrggbb") {
 		t.Error("an invalid colour must show the usage")
 	}
 	res, _ := exec1(t, app, "color #8B0000").(ResultMsg)
-	if res.Err != "" || !res.Reload || !strings.Contains(res.Info, "acme-api is now #8b0000") {
+	if res.Err != "" || !res.Reload || !strings.Contains(res.Info, "project acme-api is now #8b0000") {
 		t.Fatalf("set: %+v", res)
 	}
 	observe(app)
@@ -137,7 +133,7 @@ func TestColorCommandRedecorates(t *testing.T) {
 	if !strings.Contains(last, "background='#8b0000' foreground='#ffffff'") {
 		t.Errorf("window not redrawn in the new colour: %s", last)
 	}
-	if res, _ := exec1(t, app, "color reset").(ResultMsg); !strings.Contains(res.Info, "back to its default colour") {
+	if res, _ := exec1(t, app, "color reset").(ResultMsg); !strings.Contains(res.Info, "back to its client's colour") {
 		t.Errorf("reset: %+v", res)
 	}
 	observe(app)

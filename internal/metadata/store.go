@@ -10,6 +10,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/matiri132/claudio/internal/clients"
 	"github.com/matiri132/claudio/internal/pathutil"
 )
 
@@ -22,11 +23,14 @@ type Entry struct {
 	Tag     string   `toml:"tag,omitempty"`
 	Groups  []string `toml:"groups,omitempty"`
 	Members []string `toml:"members,omitempty"`
+	// Color is the project's own colour ("#7aa2f7"); empty means the
+	// colour of its client.
+	Color string `toml:"color,omitempty"`
 }
 
 func (e Entry) IsEmpty() bool {
 	return e.Name == "" && e.Notes == "" && e.Tag == "" &&
-		len(e.Groups) == 0 && len(e.Members) == 0
+		len(e.Groups) == 0 && len(e.Members) == 0 && e.Color == ""
 }
 
 // UserGroup is a user-defined supergroup that gathers multiple auto-detected
@@ -180,6 +184,38 @@ func (s *Store) ClientColors() map[string]string {
 		}
 	}
 	return out
+}
+
+// ColorChoices returns the client and project colours set from claudio.
+func (s *Store) ColorChoices() clients.Chosen {
+	return clients.Chosen{Clients: s.ClientColors(), Projects: s.ProjectColors()}
+}
+
+// ProjectColors returns every project colour set with :color, by path.
+func (s *Store) ProjectColors() map[string]string {
+	out := map[string]string{}
+	if s == nil {
+		return out
+	}
+	for path, e := range s.entries {
+		if e.Color != "" {
+			out[path] = e.Color
+		}
+	}
+	return out
+}
+
+// SetProjectColor stores a project's own colour; "" goes back to the
+// colour of its client.
+func (s *Store) SetProjectColor(path, color string) error {
+	e := s.entries[path]
+	e.Color = color
+	if e.IsEmpty() {
+		delete(s.entries, path)
+	} else {
+		s.entries[path] = e
+	}
+	return s.Save()
 }
 
 // SetClientColor stores a client's colour; "" goes back to the default.
