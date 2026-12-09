@@ -109,6 +109,16 @@ out="$(run run --cwd "$SBX/missing" --session "$sid" 2>&1)"; code=$?
 out="$(run wm 2>&1)"; code=$?
 case "$out" in "window manager: "*) [ "$code" -eq 0 ] && pass "wm reports the window manager ($(head -1 <<<"$out" | cut -d: -f2-))" || bad "wm exit $code" "$out" ;; *) bad "wm" "$out" ;; esac
 
+# migrate: a dry run writes a plan and changes no transcript.
+before_t="$(cat "$SBX"/home/.claude/projects/*/*.jsonl | sha256sum)"
+out="$(run migrate --plan "$SBX/plan.txt" 2>&1)"; code=$?
+after_t="$(cat "$SBX"/home/.claude/projects/*/*.jsonl | sha256sum)"
+if [ "$code" -eq 0 ] && [ -s "$SBX/plan.txt" ] && grep -q "dry run, nothing was changed" <<<"$out" && [ "$before_t" = "$after_t" ]; then
+  pass "migrate dry run writes a plan and leaves transcripts untouched"
+else
+  bad "migrate dry run (exit $code)" "$out"
+fi
+
 out="$(run no-such-command 2>&1)"; code=$?
 [ "$code" -eq 2 ] && pass "unknown subcommand exits 2" || bad "unknown subcommand exit code $code" "$out"
 

@@ -85,3 +85,39 @@ func TestInstallWithoutSettingsFile(t *testing.T) {
 		t.Error("statusLine should be removed when there was no previous value")
 	}
 }
+
+// An installation made with XDG_DATA_HOME set must be recognised, and
+// refreshed in place, by a claudio that runs without it.
+func TestInstallationFoundFromAnotherDataDir(t *testing.T) {
+	home := testkit.Home(t)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".config"))
+	if err := Install(); err != nil {
+		t.Fatal(err)
+	}
+	installed := ScriptPath()
+
+	t.Setenv("XDG_DATA_HOME", "")
+	if ScriptPath() == installed {
+		t.Fatal("test setup: both data dirs resolve to the same path")
+	}
+	if !IsInstalled() || InstalledPath() != installed {
+		t.Fatalf("installation not recognised: IsInstalled=%v InstalledPath=%q", IsInstalled(), InstalledPath())
+	}
+	_ = os.WriteFile(installed, []byte("old"), 0o755)
+	if err := RefreshScript(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(installed); string(b) != scriptContent {
+		t.Error("the installed script was not refreshed")
+	}
+	if _, err := os.Stat(ScriptPath()); err == nil {
+		t.Error("a second copy was written where the current environment points")
+	}
+	// A foreign status line is still not claudio's.
+	s, _ := claudesettings.Load()
+	s["statusLine"] = map[string]any{"type": "command", "command": "/usr/bin/statusline.sh"}
+	_ = claudesettings.Save(s)
+	if IsInstalled() {
+		t.Error("someone else's statusline.sh taken as claudio's")
+	}
+}

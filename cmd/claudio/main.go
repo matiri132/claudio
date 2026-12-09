@@ -8,19 +8,24 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/matiri132/claudio/internal/backend"
 	"github.com/matiri132/claudio/internal/backend/claude"
+	"github.com/matiri132/claudio/internal/claudefs"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/metadata"
+	"github.com/matiri132/claudio/internal/migrate"
 	"github.com/matiri132/claudio/internal/sessionlabel"
 	"github.com/matiri132/claudio/internal/status"
 	"github.com/matiri132/claudio/internal/statusline"
 	"github.com/matiri132/claudio/internal/terminal"
+	"github.com/matiri132/claudio/internal/titles"
 	"github.com/matiri132/claudio/internal/tui"
 	"github.com/matiri132/claudio/internal/wm"
 )
@@ -67,6 +72,12 @@ func main() {
 			}
 			if err := runStatusline(sub); err != nil {
 				fmt.Fprintln(os.Stderr, "claudio statusline:", err)
+				os.Exit(1)
+			}
+			return
+		case "migrate":
+			if err := runMigrate(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "claudio migrate:", err)
 				os.Exit(1)
 			}
 			return
@@ -231,6 +242,157 @@ func runRun(args []string) error {
 	}
 	labelSession(cfg, o)
 	return plan.Exec()
+}
+
+// runMigrate brings existing sessions into the identity scheme: scripts,
+// estimated titles with tickets, and which open sessions to reopen.
+func runMigrate(args []string) error {
+	days, apply, planPath := 14, false, ""
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--apply":
+			apply = true
+			if i+1 < len(args) && !strings.HasPrefix(args[i+1], "--") {
+				i++
+				planPath = args[i]
+			}
+		case a == "--days" && i+1 < len(args):
+			i++
+			n, err := strconv.Atoi(args[i])
+			if err != nil || n < 1 {
+				return fmt.Errorf("--days needs a positive number")
+			}
+			days = n
+		case a == "--plan" && i+1 < len(args):
+			i++
+			planPath = args[i]
+		default:
+			return fmt.Errorf("unknown argument %q; use [--days N] [--plan FILE] or --apply [FILE]", a)
+		}
+	}
+	if planPath == "" {
+		planPath = migrate.DefaultPlan()
+	}
+	cfg, err := config.Load()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if apply {
+		return migrateApply(planPath)
+	}
+
+	now := time.Now()
+	since := now.AddDate(0, 0, -days)
+	cands, err := migrate.Estimate(migrate.Options{Root: claudefs.ProjectsRoot(), Since: since, Clients: cfg.Clients})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(planPath), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(planPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := migrate.WritePlan(f, cands, since, now); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+
+	count := map[string]int{}
+	for _, c := range cands {
+		count[c.Status]++
+		if c.Status == migrate.StatusPropose {
+			count[c.Confidence]++
+		}
+	}
+	fmt.Printf("claudio migrate: dry run, nothing was changed.\n\n")
+	fmt.Println("1. Scripts")
+	fmt.Printf("   status line: %s\n", installedWord(statusline.IsInstalled()))
+	_, missing := status.Installed()
+	fmt.Printf("   status hooks: %s\n", installedWord(len(missing) == 0))
+	fmt.Println("   --apply updates the installed ones; run `claudio init` first for any that is missing.")
+	fmt.Printf("\n2. Titles: %d sessions active in the last %d days\n", len(cands), days)
+	fmt.Printf("   proposed:       %d with tickets (%d high, %d medium confidence)\n",
+		count[migrate.StatusPropose], count[migrate.ConfidenceHigh], count[migrate.ConfidenceMedium])
+	fmt.Printf("   no ticket:      %d (keep their generated title unless you edit them in the plan)\n", count[migrate.StatusSummary])
+	fmt.Printf("   already titled: %d (left as they are)\n", count[migrate.StatusKeep])
+	fmt.Printf("   nothing to use: %d\n", count[migrate.StatusEmpty])
+	fmt.Printf("   plan: %s\n", planPath)
+	fmt.Println("   Review and edit the plan, then: claudio migrate --apply")
+	fmt.Println("\n3. Open sessions")
+	fmt.Println("   After applying, close each running session and reopen it from claudio: its window gets")
+	fmt.Println("   the identity that window focus and layouts use, and its client header from the start.")
+	return nil
+}
+
+func installedWord(ok bool) string {
+	if ok {
+		return "installed"
+	}
+	return "NOT installed"
+}
+
+func migrateApply(planPath string) error {
+	f, err := os.Open(planPath)
+	if err != nil {
+		return fmt.Errorf("%w (run `claudio migrate` first to write a plan)", err)
+	}
+	plan, err := migrate.ParsePlan(f)
+	f.Close()
+	if err != nil {
+		return fmt.Errorf("%s: %w", planPath, err)
+	}
+
+	fmt.Println("1. Scripts")
+	if statusline.IsInstalled() {
+		if err := statusline.RefreshScript(); err != nil {
+			return err
+		}
+		fmt.Println("   status line script updated")
+	} else {
+		fmt.Println("   status line not installed: run `claudio init` for the client badge")
+	}
+	if _, missing := status.Installed(); len(missing) == 0 {
+		if err := status.RefreshScript(); err != nil {
+			return err
+		}
+		fmt.Println("   status hook script updated")
+	} else {
+		fmt.Println("   status hooks not installed: run `claudio init` for session status")
+	}
+
+	results, err := migrate.Apply(claudefs.ProjectsRoot(), plan)
+	if err != nil {
+		return err
+	}
+	logPath, err := migrate.WriteLog(results, time.Now())
+	if err != nil {
+		return err
+	}
+	written, deferred, failed := 0, 0, 0
+	for _, r := range results {
+		switch {
+		case r.Err != nil:
+			failed++
+			fmt.Fprintf(os.Stderr, "   %s: %v\n", r.SessionID, r.Err)
+		case r.Outcome == titles.Deferred:
+			deferred++
+		default:
+			written++
+		}
+	}
+	fmt.Printf("\n2. Titles: %d written, %d pending until their session stops, %d failed\n", written, deferred, failed)
+	fmt.Printf("   log with the previous titles: %s\n", logPath)
+	fmt.Println("\n3. Open sessions")
+	fmt.Println("   Close each running session and reopen it from claudio to give its window the new identity.")
+	if failed > 0 {
+		return fmt.Errorf("%d sessions failed", failed)
+	}
+	return nil
 }
 
 // runWM exposes the window manager layer, to check what claudio can do on
@@ -408,6 +570,8 @@ Usage:
   claudio statusline install  wire claudio's statusline into Claude (real rate-limit %)
   claudio statusline uninstall  restore the previous statusline
   claudio statusline status   show install state + last cached data
+  claudio migrate [--days N] [--plan FILE]  estimate titles with tickets for recent sessions; writes an editable plan, changes nothing
+  claudio migrate --apply [FILE]           apply the plan, update the installed scripts, log the previous titles
   claudio wm [status]          window manager claudio detected and what it can do
   claudio wm focus <id|role>   bring a session window to the front
   claudio wm snapshot <id|role>...      print the layout of the workspaces holding those windows (JSON)

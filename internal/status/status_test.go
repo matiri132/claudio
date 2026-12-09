@@ -273,3 +273,51 @@ func TestHookCommandSurvivesAwkwardHome(t *testing.T) {
 		t.Errorf("status = %+v ok=%v", st, ok)
 	}
 }
+
+func TestHooksFoundFromAnotherDataDir(t *testing.T) {
+	home := testkit.Home(t)
+	t.Setenv("XDG_DATA_HOME", filepath.Join(home, ".config"))
+	if err := Install(); err != nil {
+		t.Fatal(err)
+	}
+	installed := ScriptPath()
+	t.Setenv("XDG_DATA_HOME", "")
+	if _, missing := Installed(); len(missing) != 0 {
+		t.Fatalf("hooks not recognised from another data dir: missing %v", missing)
+	}
+	_ = os.WriteFile(installed, []byte("old"), 0o755)
+	if err := RefreshScript(); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(installed); string(b) != hookScript {
+		t.Error("the installed hook script was not refreshed")
+	}
+	if _, err := os.Stat(ScriptPath()); err == nil {
+		t.Error("a second copy was written where the current environment points")
+	}
+	// Installing again from this environment replaces the entries: one per
+	// event, pointing at the new path.
+	if err := Install(); err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range Events {
+		if n := len(readHooks(t)[ev].([]any)); n != 1 {
+			t.Errorf("%s: %d entries after reinstalling from another dir", ev, n)
+		}
+	}
+}
+
+func TestScriptOf(t *testing.T) {
+	cases := map[string]string{
+		`'/home/u/.config/claudio/status-hook.sh' Stop`: "/home/u/.config/claudio/status-hook.sh",
+		`'/home/u/it'\''s/claudio/status-hook.sh' Stop`: "/home/u/it's/claudio/status-hook.sh",
+		`'/usr/bin/status-hook.sh' Stop`:                "",
+		`/home/u/.config/claudio/status-hook.sh Stop`:   "",
+		`'/home/u/.config/claudio/other.sh' Stop`:       "",
+	}
+	for cmd, want := range cases {
+		if got := scriptOf(cmd); got != want {
+			t.Errorf("scriptOf(%q) = %q, want %q", cmd, got, want)
+		}
+	}
+}

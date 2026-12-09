@@ -47,6 +47,9 @@ type Entry struct {
 	// IsMeta marks entries Claude Code wrote on the user's behalf that the
 	// user never typed: caveats around local commands, injected context.
 	IsMeta bool
+	// GitBranch is the branch checked out in the session folder when the
+	// line was written, when it is a git repository.
+	GitBranch string
 
 	AITitle     string // Type == "ai-title"
 	CustomTitle string // Type == "custom-title" (written by /rename)
@@ -125,6 +128,7 @@ type rawEntry struct {
 	Cwd         string          `json:"cwd"`
 	IsSidechain bool            `json:"isSidechain"`
 	IsMeta      bool            `json:"isMeta"`
+	GitBranch   string          `json:"gitBranch"`
 	AITitle     string          `json:"aiTitle"`
 	CustomTitle string          `json:"customTitle"`
 	AgentName   string          `json:"agentName"`
@@ -193,6 +197,7 @@ func Parse(line []byte) (Entry, bool) {
 		Cwd:         r.Cwd,
 		IsSidechain: r.IsSidechain,
 		IsMeta:      r.IsMeta,
+		GitBranch:   r.GitBranch,
 		AITitle:     r.AITitle,
 		CustomTitle: r.CustomTitle,
 		AgentName:   r.AgentName,
