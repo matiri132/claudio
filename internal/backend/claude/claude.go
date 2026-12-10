@@ -162,7 +162,7 @@ func (*Backend) DetectLive() ([]backend.LiveProcess, error) {
 	}
 	out := make([]backend.LiveProcess, len(list))
 	for i, p := range list {
-		out[i] = backend.LiveProcess{PID: p.PID, Cwd: p.Cwd}
+		out[i] = backend.LiveProcess{PID: p.PID, Cwd: p.Cwd, SessionID: p.SessionID}
 	}
 	return out, nil
 }
