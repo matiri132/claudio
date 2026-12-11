@@ -46,6 +46,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c":
 			return a, tea.Quit
 		case ":":
+			if a.sessions.typingText() {
+				break // a colon in a name, task or description
+			}
 			a.commandMode = true
 			a.commandBuf = ""
 			return a, nil

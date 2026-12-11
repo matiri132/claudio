@@ -236,7 +236,7 @@ func (v *SessionsView) handleMoveEnter() tea.Cmd {
 			// picked base so the user reconfirms before advancing
 			// to the description prompt (and isn't dropped back
 			// into name typing with their name still in the buffer).
-			if strings.TrimSpace(v.newNameBuf) != "" {
+			if strings.TrimSpace(v.newName.Value()) != "" {
 				v.newAskingLocation = true
 			}
 			return nil
