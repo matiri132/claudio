@@ -53,6 +53,11 @@ func press(app *App, keys ...string) {
 		"space": tea.KeySpace,
 	}
 	for _, k := range keys {
+		if k == "space" {
+			// As bubbletea reads it from a terminal: the type and the rune.
+			send(app, tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}})
+			continue
+		}
 		if kt, ok := special[k]; ok {
 			send(app, tea.KeyMsg{Type: kt})
 			continue

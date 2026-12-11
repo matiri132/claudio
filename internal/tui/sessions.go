@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/textarea"
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -198,22 +200,21 @@ type SessionsView struct {
 	pendingConsolidate *consolidatePending
 	pendingGroupDelete string
 	// :new state
-	newBase                string        // resolved base directory for the new project
-	newNameBuf             string        // name buffer being typed at the footer prompt
-	newInheritGroups       []string      // user-groups inherited from the cursor context
-	moveSelectingNewBase   bool          // true while the picker is being reused by :new
-	newAskingType          bool          // step 0: pick session-in-project vs new-project
-	newAskingLocation      bool          // true when y/N confirming the recommended base
-	newAskingDescription   bool          // true when typing the project description (used as /init arg)
-	newAskingTask          bool          // session-flow: typing an optional initial task
-	newConfirmingOverwrite bool          // true when prompting y/N to reuse an existing dir
-	newDescBuf             string        // buffer for the description (step 3 of the wizard)
-	newTaskBuf             string        // session-flow: initial task prompt buffer
-	newTargetProject       *domain.Group // for session-flow: which existing project to drop into
+	newBase                string          // resolved base directory for the new project
+	newName                textinput.Model // project name, typed at the footer prompt
+	newText                textarea.Model  // task (session flow) or description (project flow), typed in a card
+	newInheritGroups       []string        // user-groups inherited from the cursor context
+	moveSelectingNewBase   bool            // true while the picker is being reused by :new
+	newAskingType          bool            // step 0: pick session-in-project vs new-project
+	newAskingLocation      bool            // true when y/N confirming the recommended base
+	newAskingDescription   bool            // true when typing the project description (used as /init arg)
+	newAskingTask          bool            // session-flow: typing an optional initial task
+	newConfirmingOverwrite bool            // true when prompting y/N to reuse an existing dir
+	newTargetProject       *domain.Group   // for session-flow: which existing project to drop into
 	moveBrowserDir         string
 	moveEntries            []moveEntry
 	moveCreateMode         bool
-	moveCreateBuf          string
+	moveCreate             textinput.Model // folder name typed in the :move browser
 	cursorMoveName         string
 	moveRowItems           []moveRowItem
 	starredSessions        []domain.SessionSummary // populated each refresh, sorted by LastActivity desc
@@ -316,6 +317,9 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		// Resize triggers a column-width recompute so the table grows or
 		// shrinks with the viewport instead of staying at its launch widths.
 		v.rebuildTable()
+		if v.mode == modeNew {
+			v.layoutNewFields()
+		}
 	case tea.KeyMsg:
 		// In move-browser create-folder sub-state every key is text input or
 		// a control of the prompt. Hand off before the global key switch.
@@ -338,7 +342,7 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		case "c":
 			if v.mode == modeMove {
 				v.moveCreateMode = true
-				v.moveCreateBuf = ""
+				v.moveCreate = lineField()
 				return v, nil
 			}
 		case "?":

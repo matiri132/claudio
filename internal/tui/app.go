@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -16,7 +17,19 @@ type App struct {
 	sessions    *SessionsView
 	overlay     Overlay
 	commandMode bool
-	commandBuf  string
+	command     textinput.Model // the line typed after ':'
+}
+
+// openCommand starts an empty command line.
+func (a *App) openCommand() {
+	a.commandMode = true
+	a.command = lineField()
+}
+
+// setCommand replaces the command line, cursor at the end (completion).
+func (a *App) setCommand(s string) {
+	a.command.SetValue(s)
+	a.command.CursorEnd()
 }
 
 // Sessions exposes the session list to registered commands (cursor
@@ -46,8 +59,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "ctrl+c":
 			return a, tea.Quit
 		case ":":
-			a.commandMode = true
-			a.commandBuf = ""
+			if a.sessions.typingText() {
+				break // a colon in a name, task, description or folder
+			}
+			a.openCommand()
 			return a, nil
 		}
 		if c := lookupKey(k.String()); c != nil && a.sessions.AcceptsCommandKeys() {
@@ -71,33 +86,26 @@ func (a *App) updateCommand(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, tea.Quit
 	case "esc":
 		a.commandMode = false
-		a.commandBuf = ""
+		a.command.Reset()
 		return a, nil
 	case "enter":
-		line := strings.TrimSpace(a.commandBuf)
+		line := strings.TrimSpace(a.command.Value())
 		a.commandMode = false
-		a.commandBuf = ""
+		a.command.Reset()
 		return a, a.execCommand(line)
 	case "backspace":
-		if a.commandBuf == "" {
+		if a.command.Value() == "" {
 			a.commandMode = false
 			return a, nil
 		}
-		a.commandBuf = a.commandBuf[:len(a.commandBuf)-1]
-		return a, nil
-	case "space":
-		a.commandBuf += " "
-		return a, nil
 	case "tab":
 		a.tryComplete()
 		return a, nil
-	default:
-		s := k.String()
-		if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
-			a.commandBuf += s
-		}
-		return a, nil
 	}
+	fitLine(&a.command, a.sessions.Width()-1) // after the ':'
+	var cmd tea.Cmd
+	a.command, cmd = a.command.Update(k)
+	return a, cmd
 }
 
 // tryComplete advances the command buffer in response to Tab. Two kinds
@@ -117,11 +125,12 @@ func (a *App) tryComplete() {
 		{"group remove "},
 		{"group delete "},
 	}
+	buf := a.command.Value()
 	for _, s := range prefixes {
-		if !strings.HasPrefix(a.commandBuf, s.prefix) {
+		if !strings.HasPrefix(buf, s.prefix) {
 			continue
 		}
-		partial := a.commandBuf[len(s.prefix):]
+		partial := buf[len(s.prefix):]
 		names := a.sessions.GroupNames()
 		var matches []string
 		lower := strings.ToLower(partial)
@@ -137,14 +146,14 @@ func (a *App) tryComplete() {
 		if common == partial {
 			return
 		}
-		a.commandBuf = s.prefix + common
+		a.setCommand(s.prefix + common)
 		return
 	}
 
 	// :consolidate parent-suggestion. Fires only when the arg slot is
 	// still empty — once the user starts typing an arg we don't
 	// override it (they may know a target that isn't the parent).
-	if a.commandBuf == "consolidate" || a.commandBuf == "consolidate " {
+	if buf == "consolidate" || buf == "consolidate " {
 		g := a.sessions.CursorGroup()
 		if g == nil || g.Path == "" {
 			return
@@ -155,7 +164,7 @@ func (a *App) tryComplete() {
 		if parent == g.Path || parent == "." || parent == "/" {
 			return
 		}
-		a.commandBuf = "consolidate " + pathutil.Display(parent)
+		a.setCommand("consolidate " + pathutil.Display(parent))
 		return
 	}
 }
@@ -388,8 +397,7 @@ func (a *App) View() string {
 		footer = a.sessions.HelpLine()
 	}
 	if a.commandMode {
-		cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
-		footer = commandPromptStyle.Render(":") + a.commandBuf + cursor
+		footer = commandPromptStyle.Render(":") + a.command.View()
 	}
 	full := content + "\n" + footer
 	// Clip every line to the current viewport width so narrow terminals

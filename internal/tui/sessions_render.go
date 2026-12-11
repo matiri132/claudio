@@ -340,9 +340,7 @@ func (v *SessionsView) renderStatusBar() string {
 
 func (v *SessionsView) HelpLine() string {
 	if v.mode == modeMove && v.moveCreateMode {
-		cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
-		prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render("new folder: ")
-		return prompt + v.moveCreateBuf + cursor
+		return moveCreateLabel() + v.moveCreate.View()
 	}
 	if v.mode == modeNew {
 		// Step 0: ambiguous `:new` — pick session-in-this-project vs
@@ -356,43 +354,25 @@ func (v *SessionsView) HelpLine() string {
 				Render(fmt.Sprintf(`Create new:  [s] session in "%s"  •  [p] project  •  [esc] cancel`, projName))
 			return head
 		}
-		// Session-flow step 1: typing the optional initial task. The
-		// "(optional)" hint is the explicit signal that ↵ on empty is
-		// a valid launch.
-		if v.newAskingTask {
-			projName := "(unknown)"
-			if v.newTargetProject != nil {
-				projName = pathutil.FriendlyName(v.newTargetProject.Path)
-			}
-			cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
-			label := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).
-				Render(fmt.Sprintf(`[1/1] Task for "%s" (optional, ↵ blank to skip): `, projName))
-			help := renderHelp("  •  [↵] launch • [⌫ empty] back • [esc] cancel")
-			return label + v.newTaskBuf + cursor + help
+		// Free-text steps (the task of a new session, the description
+		// of a new project) are typed in a card in the body; the footer
+		// only reminds the keys.
+		if v.newAskingTask || v.newAskingDescription {
+			return renderHelp("[↵] launch • [alt+↵ / ctrl+j] new line • [⌫ empty] back • [esc] cancel")
 		}
 		// Step 4 (conditional): the target dir already exists with no
 		// sessions. Asking the user whether to adopt it.
 		if v.newConfirmingOverwrite {
-			target := filepath.Join(v.newBase, strings.TrimSpace(v.newNameBuf))
+			target := filepath.Join(v.newBase, strings.TrimSpace(v.newName.Value()))
 			warn := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("214")).
 				Render(fmt.Sprintf("%s exists (no Claude sessions yet) — adopt it as a new project? ", pathutil.Display(target)))
 			return warn + renderHelp("[y] yes • [n / esc] cancel")
-		}
-		// Step 3: typing the project description. Sent as the
-		// argument of /init so claude's analyzer has user context.
-		if v.newAskingDescription {
-			cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
-			label := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).
-				Render(fmt.Sprintf("[3/3] Describe the project (sent with /init for %q): ",
-					strings.TrimSpace(v.newNameBuf)))
-			help := renderHelp("  •  [↵] launch • [⌫ empty] back • [esc] cancel")
-			return label + v.newDescBuf + cursor + help
 		}
 		// Step 2: name is set, asking y/n on the suggested base. Shows
 		// the resolved target path so the user sees exactly what gets
 		// created.
 		if v.newAskingLocation {
-			target := filepath.Join(v.newBase, strings.TrimSpace(v.newNameBuf))
+			target := filepath.Join(v.newBase, strings.TrimSpace(v.newName.Value()))
 			head := fmt.Sprintf("[2/3] Location: create %s", pathutil.Display(target))
 			if len(v.newInheritGroups) > 0 {
 				head += fmt.Sprintf(" (group: %s)", strings.Join(v.newInheritGroups, ", "))
@@ -403,16 +383,13 @@ func (v *SessionsView) HelpLine() string {
 		}
 		// Step 1 (default): typing the project name. Label is explicit
 		// about what's being asked for so the prompt doesn't read as a
-		// free-form command line.
-		cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
-		head := fmt.Sprintf("[1/3] Project name (under %s", pathutil.Display(v.newBase))
-		if len(v.newInheritGroups) > 0 {
-			head += fmt.Sprintf(", group: %s", strings.Join(v.newInheritGroups, ", "))
+		// free-form command line. The field scrolls sideways (see
+		// layoutNewFields); on a narrow screen the key help gives way.
+		label, help := v.newNamePrompt()
+		if v.width > 0 && lipgloss.Width(label)+v.newName.Width+1+lipgloss.Width(help) > v.width {
+			help = ""
 		}
-		head += "): "
-		prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render(head)
-		help := renderHelp("  •  [↵] next • [esc] cancel • [ctrl+d] change base")
-		return prompt + v.newNameBuf + cursor + help
+		return label + v.newName.View() + help
 	}
 	switch v.mode {
 	case modeGroups:
@@ -496,8 +473,12 @@ func (v *SessionsView) headerAndBody() (string, string) {
 	case modeHelp:
 		return renderHeader("claudio  ▸  :help"), v.renderHelpCard()
 	case modeNew:
-		// Reuse the groups view as the background; the prompt floats in
-		// the footer (HelpLine) like moveCreateMode's "new folder" input.
+		// Free text gets a card; the short prompts float in the footer
+		// (HelpLine) over the groups view, like moveCreateMode's "new
+		// folder" input.
+		if v.newAskingTask || v.newAskingDescription {
+			return renderHeader("claudio  ▸  :new"), v.renderNewTextCard()
+		}
 		return renderHeader("claudio  ▸  :new"), v.table.View()
 	}
 	return "", ""

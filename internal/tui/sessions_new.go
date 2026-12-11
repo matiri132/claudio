@@ -82,9 +82,8 @@ func (v *SessionsView) RequestNew() error {
 		base = pathutil.Home()
 	}
 	v.newBase = clampToHome(base)
-	v.newNameBuf = ""
-	v.newDescBuf = ""
-	v.newTaskBuf = ""
+	v.newName = lineField()
+	v.newText = newTextField()
 	v.newAskingType = false
 	v.newAskingLocation = false
 	v.newAskingDescription = false
@@ -109,6 +108,7 @@ func (v *SessionsView) RequestNew() error {
 			v.newAskingType = true
 		}
 	}
+	v.layoutNewFields()
 	return nil
 }
 
@@ -153,7 +153,7 @@ func (v *SessionsView) RequestNewNamed(name string) error {
 	// confirm step. The session flow has its own verbs/UX (no name).
 	v.newAskingType = false
 	v.newTargetProject = nil
-	v.newNameBuf = name
+	v.newName.SetValue(name)
 	v.newAskingLocation = true
 	return nil
 }
@@ -207,25 +207,15 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 			v.exitNew()
 			return nil
 		case "backspace":
-			if v.newTaskBuf == "" {
+			if v.newText.Value() == "" {
 				// Pop back to step 0 instead of exiting so the user can
 				// re-pick session vs project without losing their place.
 				v.newAskingTask = false
 				v.newAskingType = true
 				return nil
 			}
-			v.newTaskBuf = v.newTaskBuf[:len(v.newTaskBuf)-1]
-			return nil
-		case "space":
-			v.newTaskBuf += " "
-			return nil
-		default:
-			s := k.String()
-			if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
-				v.newTaskBuf += s
-			}
-			return nil
 		}
+		return v.updateNewText(k)
 	}
 
 	// Step 4 (conditional): dir exists with no Claude sessions and the
@@ -234,9 +224,9 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 		switch k.String() {
 		case "y", "Y":
 			v.newConfirmingOverwrite = false
-			name := strings.TrimSpace(v.newNameBuf)
+			name := strings.TrimSpace(v.newName.Value())
 			target := filepath.Join(v.newBase, name)
-			return v.createAndSpawn(target, name, v.newDescBuf)
+			return v.createAndSpawn(target, name, v.newText.Value())
 		case "n", "N", "esc":
 			v.exitNew()
 		}
@@ -250,7 +240,7 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 	if v.newAskingDescription {
 		switch k.String() {
 		case "enter":
-			if strings.TrimSpace(v.newDescBuf) == "" {
+			if strings.TrimSpace(v.newText.Value()) == "" {
 				v.Warn("description is empty — claudio refuses to launch /init blank")
 				return nil
 			}
@@ -260,7 +250,7 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 			v.exitNew()
 			return nil
 		case "backspace":
-			if v.newDescBuf == "" {
+			if v.newText.Value() == "" {
 				// Pop back to the location-confirm step instead of
 				// exiting entirely so the user can adjust without
 				// re-typing name + base from scratch.
@@ -268,18 +258,8 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 				v.newAskingLocation = true
 				return nil
 			}
-			v.newDescBuf = v.newDescBuf[:len(v.newDescBuf)-1]
-			return nil
-		case "space":
-			v.newDescBuf += " "
-			return nil
-		default:
-			s := k.String()
-			if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
-				v.newDescBuf += s
-			}
-			return nil
 		}
+		return v.updateNewText(k)
 	}
 
 	// Step 2: name is set, asking y/n on the suggested base. Reached
@@ -311,11 +291,11 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 		v.exitNew()
 		return nil
 	case "enter":
-		if strings.TrimSpace(v.newNameBuf) == "" {
+		if strings.TrimSpace(v.newName.Value()) == "" {
 			v.Warn("project name is empty")
 			return nil
 		}
-		if strings.ContainsAny(v.newNameBuf, "/\x00") {
+		if strings.ContainsAny(v.newName.Value(), "/\x00") {
 			v.Warn("project name contains invalid characters (no slashes)")
 			return nil
 		}
@@ -329,30 +309,31 @@ func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
 		v.refreshing = true
 		return tea.Batch(loadMoveDirCmd(v.newBase), spinnerTickCmd())
 	case "backspace":
-		if v.newNameBuf == "" {
+		if v.newName.Value() == "" {
 			v.exitNew()
 			return nil
 		}
-		v.newNameBuf = v.newNameBuf[:len(v.newNameBuf)-1]
-		return nil
-	case "space":
-		v.newNameBuf += " "
-		return nil
-	default:
-		s := k.String()
-		if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
-			v.newNameBuf += s
-		}
-		return nil
 	}
+	v.layoutNewFields()
+	var cmd tea.Cmd
+	v.newName, cmd = v.newName.Update(k)
+	return cmd
+}
+
+// updateNewText hands a key of a free-text step to its field: letters,
+// pastes, cursor movement, deletions and line breaks.
+func (v *SessionsView) updateNewText(k tea.KeyMsg) tea.Cmd {
+	v.layoutNewFields()
+	var cmd tea.Cmd
+	v.newText, cmd = v.newText.Update(k)
+	return cmd
 }
 
 func (v *SessionsView) exitNew() {
 	v.mode = modeGroups
 	v.newBase = ""
-	v.newNameBuf = ""
-	v.newDescBuf = ""
-	v.newTaskBuf = ""
+	v.newName.Reset()
+	v.newText.Reset()
 	v.newInheritGroups = nil
 	v.newTargetProject = nil
 	v.moveSelectingNewBase = false
@@ -375,7 +356,7 @@ func (v *SessionsView) spawnSessionInProject() tea.Cmd {
 		return nil
 	}
 	cwd := v.newTargetProject.Path
-	task := strings.TrimSpace(v.newTaskBuf)
+	task := strings.TrimSpace(v.newText.Value())
 	if fi, err := os.Stat(cwd); err != nil || !fi.IsDir() {
 		v.Error("project cwd no longer exists: " + pathutil.Display(cwd))
 		v.exitNew()
@@ -393,18 +374,36 @@ func (v *SessionsView) spawnSessionInProject() tea.Cmd {
 // verbatim as the initial prompt; empty task means claude opens blank.
 func spawnNewSessionCmd(cfg config.Config, cwd, task string) tea.Cmd {
 	return func() tea.Msg {
-		id := launch.NewSessionID()
-		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, NewSessionID: id, InitialPrompt: task,
-			WindowTitle: newWindowTitle(cfg, cwd, "", id)})
-		return newProjectMsg{path: cwd, err: err}
+		return newProjectMsg{path: cwd, err: spawnFresh(cfg, cwd, task)}
 	}
+}
+
+// newSpawn opens the terminal of a new session. Replaced in tests.
+var newSpawn = terminal.Spawn
+
+// spawnFresh opens a new session in cwd with prompt as its first message,
+// if any.
+func spawnFresh(cfg config.Config, cwd, prompt string) error {
+	id := launch.NewSessionID()
+	o := launch.Options{Cwd: cwd, NewSessionID: id, WindowTitle: newWindowTitle(cfg, cwd, "", id)}
+	file, err := setFirstPrompt(&o, prompt)
+	if err != nil {
+		return err
+	}
+	if err := newSpawn(cfg, o); err != nil {
+		if file != "" {
+			_ = os.Remove(file)
+		}
+		return err
+	}
+	return nil
 }
 
 // commitDescription is the tail of the wizard: name + base + description
 // are all set, now decide whether the target dir is adoptable (existing
 // dir with no Claude sessions → ask y/n) or fresh (proceed immediately).
 func (v *SessionsView) commitDescription() tea.Cmd {
-	name := strings.TrimSpace(v.newNameBuf)
+	name := strings.TrimSpace(v.newName.Value())
 	target := filepath.Join(v.newBase, name)
 
 	// If the dir exists, branch on whether Claude already has
@@ -420,7 +419,7 @@ func (v *SessionsView) commitDescription() tea.Cmd {
 		v.newConfirmingOverwrite = true
 		return nil
 	}
-	return v.createAndSpawn(target, name, v.newDescBuf)
+	return v.createAndSpawn(target, name, v.newText.Value())
 }
 
 // createAndSpawn is the common tail of :new: mkdir (idempotent), seed
@@ -501,9 +500,6 @@ func spawnNewCmd(cfg config.Config, cwd, desc string) tea.Cmd {
 		if d := strings.TrimSpace(desc); d != "" {
 			prompt = "/init " + d
 		}
-		id := launch.NewSessionID()
-		err := terminal.Spawn(cfg, launch.Options{Cwd: cwd, NewSessionID: id, InitialPrompt: prompt,
-			WindowTitle: newWindowTitle(cfg, cwd, "", id)})
-		return newProjectMsg{path: cwd, err: err}
+		return newProjectMsg{path: cwd, err: spawnFresh(cfg, cwd, prompt)}
 	}
 }
