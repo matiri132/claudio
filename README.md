@@ -99,6 +99,13 @@ way to resume any of them in a fresh terminal.
   status line shows the same client badge in any terminal. The client is
   the folder under `~/clientes/`. Project names in claudio's lists carry
   the same colour, and `:color` picks it per project or per client.
+- **Boards** — every two minutes claudio saves, per project, the sessions
+  open in claudio windows and the layout of their workspaces. The project
+  list shows them in a panel (`acme-api  open  ws 3  3 sessions`). `b`
+  opens the list: suspend a board to close its windows and end its
+  sessions, resume it later to reopen them on new, empty workspaces with
+  the same layout. A board whose windows went away without a suspend (a
+  reboot) stays in the list and resumes the same way. Needs i3.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -208,6 +215,11 @@ verbatim.
 | `:ticket` | Show the tickets of the cursor's session |
 | `:ticket add KEY..` / `rm KEY..` / `main KEY` | Add or remove tickets, or make one the main ticket, keeping the summary |
 | `:color [#rrggbb\|reset]` | Pick the colour of the project under the cursor (`:color client …` for its whole client) |
+| `:board` | Boards of every project: resume, suspend, save, forget (also `b`) |
+| `:board suspend [name]` | Close the windows of the board under the cursor (or named) and end its sessions, after confirming |
+| `:board resume [name]` | Reopen the sessions of a board on new, empty workspaces with the saved layout |
+| `:board save [name]` | Save what is on screen now as the project's board, even when it is suspended |
+| `:board forget [name]` | Drop a board from the list; its sessions are not touched |
 | `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
@@ -225,6 +237,7 @@ verbatim.
 | `esc` / `h` / `backspace` | Back / cancel |
 | `↑↓` / `j k` | Navigate rows |
 | `d` | Describe the selected item (full card) |
+| `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save now, `x` forget) |
 | `r` | Refresh |
 | `c` | Create folder (inside `:move` browser) |
 | `:` | Enter command mode |
@@ -264,6 +277,13 @@ focus). The click is the notification's default action: it needs
 notification daemon that invokes the default action on click; with dunst,
 `mouse_left_click = do_action, close_current` in `dunstrc`. The click only
 works while claudio is open.
+
+Boards are saved every two minutes while claudio runs:
+
+```toml
+[boards]
+autosave = "2m"     # any Go duration of 30s or more; "off" turns it off
+```
 
 To disable notifications or use another notifier (no click then):
 
@@ -366,8 +386,36 @@ claudio wm                              # detected window manager and capabiliti
 claudio wm focus <session id>           # bring a session window to the front
 claudio wm where <session id>           # workspace that holds it
 claudio wm snapshot <id> <id> > l.json  # layout of the workspaces holding them
-claudio wm restore l.json my-board      # empty workspace prepared with that layout
+claudio wm restore l.json my-board      # new workspace "N: my-board" prepared with that layout
 ```
+
+### Boards
+
+A board is one project's sessions that are open in claudio windows, on any
+workspace, with the layout of each of those workspaces. claudio saves them
+on its own while it runs (`[boards] autosave`) and keeps them in
+`~/.local/share/claudio/boards.json`.
+
+| State | Meaning | Automatic saves |
+|---|---|---|
+| `open` | Its windows were on screen at the last save | Replace it with what is on screen |
+| `suspended` | Put away with `:board suspend` | Leave it alone |
+| `closed` | Its windows went away without a suspend: closed by hand, a crash, a reboot | Leave it alone |
+
+- **Suspend** saves the layout, closes every window of the board and waits
+  for the sessions to end; a session that outlives its window gets
+  `SIGTERM`. The conversation is kept (Claude Code writes it as it goes),
+  so `claude --resume` brings it back. A turn in progress is cut short and
+  text typed but not sent is lost; the confirmation says how many sessions
+  are working or waiting.
+- **Resume** rebuilds each saved workspace on a new, empty one
+  (`N: <project>`, lowest free number) and reopens the sessions that are
+  not running; each window takes its old place and size as it appears.
+  Sessions that are running already stay where they are.
+- **A suspended or closed board is not overwritten** when sessions of its
+  project are opened by hand: the panel counts them as `(+N open)`. Resume
+  the board to bring the rest back, or `:board save` to make what is open
+  the new board.
 
 ### `~/.config/claudio/commands.toml`
 
@@ -525,9 +573,15 @@ Installed scripts are updated by `claudio init`; an older claudio on the
   have it; the script fails silently if it's missing (Claude's statusline
   just won't render).
 - **Window managers.** Focusing and arranging session windows goes through
-  `internal/wm`. i3 can focus and save / restore layouts; sway, Hyprland
-  and other X11 window managers (through `xdotool`) can focus.
-  `claudio wm` shows what was detected on your desktop.
+  `internal/wm`. i3 can focus, save / restore layouts and list session
+  windows, so boards work on i3 only; sway, Hyprland and other X11 window
+  managers (through `xdotool`) can focus. `claudio wm` shows what was
+  detected on your desktop.
+- **Boards hold only sessions opened from claudio** in an emulator that
+  sets the window role (terminator). A session started by hand, or a new
+  session with no message yet, is not part of any board. A session
+  switched inside its window with `/resume` or `/clear` keeps the board
+  entry of the session the window was opened for.
 - **Live sessions are never resumed, deleted or moved.** Two `claude`
   processes writing the same JSONL would corrupt the transcript. Enter on a
   live session focuses its window; to delete or move it, close it first.

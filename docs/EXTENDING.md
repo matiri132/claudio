@@ -41,6 +41,13 @@ both the overlay and the list underneath. Implement `TextCapturer` when the
 overlay has a text input, so `:` is typed into it instead of opening
 command mode.
 
+## Panels above the project list — `RegisterMainPanel`
+
+A `MainPanel` returns the lines of a framed box for a width, or nil. The
+project list draws the panels between the banner and the table and gives
+the table the rows left; return `PanelsChangedMsg{}` from a command when a
+panel may have changed height. Panels are hidden below 30 rows.
+
 ## Session data — `RegisterSessionEnricher`
 
 Runs after transcripts are parsed, off the UI goroutine, and fills fields of
@@ -80,8 +87,9 @@ keys are preserved and writes are atomic.
 
 Nothing outside `internal/wm` talks to a window manager. `wm.Detect` returns
 a `Manager` (focus); optional capabilities are separate interfaces
-(`LayoutManager` for saving and restoring a workspace layout) that callers
-type-assert. To support another window manager, add a type that implements
+(`LayoutManager` for saving and restoring a workspace layout,
+`WindowLister` for listing claudio's windows with their workspace, `Closer`
+for closing one, `Decorator`, `Locator`) that callers type-assert. To support another window manager, add a type that implements
 `Manager`, and the capabilities it can provide, and a case in `Detect`.
 Windows are identified by `wm.WindowID` (role and title marker); layouts are
 `wm.Layout`, claudio's own tree, translated by each implementation.
