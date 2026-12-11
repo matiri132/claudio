@@ -443,6 +443,8 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		if cmd := runLoadedObservers(v.cfg, m.groups); cmd != nil {
 			return v, cmd
 		}
+	case PanelsChangedMsg:
+		v.rebuildTable()
 	case ResultMsg:
 		switch {
 		case m.Err != "":

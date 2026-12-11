@@ -281,6 +281,7 @@ func (v *SessionsView) tableViewportHeight() int {
 		}
 		chrome += rows + 2
 	}
+	chrome += len(v.mainPanelLines())
 	return maxInt(5, v.height-chrome)
 }
 

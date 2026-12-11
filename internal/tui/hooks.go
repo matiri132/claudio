@@ -124,6 +124,38 @@ func RegisterStatusBarPart(fn func(groups []domain.Group) string) {
 	statusBarParts = append(statusBarParts, fn)
 }
 
+// MainPanel draws a box between the banner and the project list, shown in
+// the project list only. It returns the box's lines, borders included, for
+// the given width, or nil to show nothing. It runs on every render and
+// must only read values computed elsewhere.
+type MainPanel func(width int) []string
+
+var mainPanels []MainPanel
+
+// RegisterMainPanel adds a panel above the project list.
+func RegisterMainPanel(fn MainPanel) {
+	mainPanels = append(mainPanels, fn)
+}
+
+// PanelsChangedMsg is returned by a feature whose panel may have changed
+// height, so the list resizes the table to the room left.
+type PanelsChangedMsg struct{}
+
+// mainPanelMinHeight: below it the panels are hidden and the table keeps
+// the room.
+const mainPanelMinHeight = 30
+
+func (v *SessionsView) mainPanelLines() []string {
+	if v.mode != modeGroups || v.width < 60 || v.height < mainPanelMinHeight {
+		return nil
+	}
+	var out []string
+	for _, p := range mainPanels {
+		out = append(out, p(v.width)...)
+	}
+	return out
+}
+
 // bannerMetrics are extra "Label: value" rows of the Claude box in the
 // banner, after the built-in ones. They are called on every render, so
 // they must only read values computed elsewhere.

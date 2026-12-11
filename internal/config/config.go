@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -17,6 +19,43 @@ type Config struct {
 	Notify   NotifyConfig   `toml:"notify"`
 	Clients  ClientsConfig  `toml:"clients"`
 	Titles   TitlesConfig   `toml:"titles"`
+	Boards   BoardsConfig   `toml:"boards"`
+}
+
+// BoardsConfig controls the automatic save of boards (see internal/boards).
+type BoardsConfig struct {
+	// Autosave is how often claudio saves the open sessions of each
+	// project and the layout of their windows while it runs: a Go
+	// duration ("2m", "90s"). "off" turns the automatic save off. Empty
+	// means DefaultAutosave.
+	Autosave string `toml:"autosave,omitempty"`
+}
+
+// DefaultAutosave is how often boards are saved when the config says
+// nothing.
+const DefaultAutosave = 2 * time.Minute
+
+// minAutosave keeps a typo ("2s") from reading the window tree all the time.
+const minAutosave = 30 * time.Second
+
+// AutosaveEvery is the interval of the automatic save, 0 when it is off.
+// A value that does not parse falls back to the default.
+func (b BoardsConfig) AutosaveEvery() time.Duration {
+	v := strings.ToLower(strings.TrimSpace(b.Autosave))
+	switch v {
+	case "":
+		return DefaultAutosave
+	case "off", "false", "no", "0":
+		return 0
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return DefaultAutosave
+	}
+	if d < minAutosave {
+		return minAutosave
+	}
+	return d
 }
 
 // TitlesConfig controls how claudio helps keep session titles current.

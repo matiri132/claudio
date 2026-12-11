@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/matiri132/claudio/internal/pathutil"
@@ -108,6 +109,10 @@ func isHexColor(s string) bool { return hexColor.MatchString(s) }
 // emulator that cannot set a role.
 func (c ipc) Focus(w WindowID) error { return c.matching(w, "focus") }
 
+// Close asks the window to close, as the user's "kill" binding does. The
+// terminal then hangs up on the session's process.
+func (c ipc) Close(w WindowID) error { return c.matching(w, "kill") }
+
 type swayManager struct{ ipc }
 
 // i3Manager adds layouts: i3 can rebuild a workspace from a layout file
@@ -116,8 +121,11 @@ type i3Manager struct{ ipc }
 
 var (
 	_ LayoutManager = (*i3Manager)(nil)
+	_ WindowLister  = (*i3Manager)(nil)
 	_ Locator       = (*i3Manager)(nil)
+	_ Closer        = (*i3Manager)(nil)
 	_ Locator       = (*swayManager)(nil)
+	_ Closer        = (*swayManager)(nil)
 )
 
 type i3Node struct {
@@ -185,6 +193,36 @@ func (c ipc) Workspace(w WindowID) (string, error) {
 		return "", nil
 	}
 	return ws, nil
+}
+
+// Windows lists the windows that carry a claudio role, in tree order.
+func (m *i3Manager) Windows() ([]Placement, error) {
+	root, err := m.tree()
+	if err != nil {
+		return nil, err
+	}
+	var out []Placement
+	var walk func(n i3Node, ws string, floating bool)
+	walk = func(n i3Node, ws string, floating bool) {
+		if n.Type == "workspace" {
+			ws = n.Name
+		}
+		if n.Window != nil && n.Props != nil && strings.HasPrefix(n.Props.Role, RolePrefix) {
+			p := Placement{Window: WindowID{Role: n.Props.Role}, Workspace: ws, Floating: floating}
+			if ws == scratchpad {
+				p.Workspace = ""
+			}
+			out = append(out, p)
+		}
+		for _, c := range n.Nodes {
+			walk(c, ws, floating)
+		}
+		for _, c := range n.Floating {
+			walk(c, ws, true)
+		}
+	}
+	walk(root, "", false)
+	return out, nil
 }
 
 // holds reports whether a window node carries the identity.
@@ -293,33 +331,49 @@ func appendLayout(n Node) map[string]any {
 	return out
 }
 
-// freeWorkspace returns name, or name:2, name:3… when a workspace with that
-// name already exists. i3 lists only workspaces that hold windows or are on
-// screen, so a name that is not listed is empty.
-func (m *i3Manager) freeWorkspace(name string) (string, error) {
+// newWorkspace returns the name of a workspace that does not exist yet:
+// "N: label" with the lowest number no workspace uses, so the user can
+// still reach it with the usual $mod+N binding. i3 lists only workspaces
+// that hold windows or are on screen, so a number that is not listed
+// names an empty workspace.
+func (m *i3Manager) newWorkspace(label string) (string, error) {
 	out, err := m.env.Run(m.tool, "-t", "get_workspaces")
 	if err != nil {
 		return "", fmt.Errorf("%s -t get_workspaces: %w", m.tool, err)
 	}
 	var list []struct {
+		Num  int    `json:"num"`
 		Name string `json:"name"`
 	}
 	if err := json.Unmarshal([]byte(out), &list); err != nil {
 		return "", fmt.Errorf("%s -t get_workspaces: %w", m.tool, err)
 	}
-	used := map[string]bool{}
+	used := map[int]bool{}
+	names := map[string]bool{}
 	for _, w := range list {
-		used[w.Name] = true
+		used[w.Num] = true
+		names[w.Name] = true
 	}
-	if !used[name] {
-		return name, nil
-	}
-	for i := 2; i < 100; i++ {
-		if c := fmt.Sprintf("%s:%d", name, i); !used[c] {
-			return c, nil
+	for n := 1; n < 1000; n++ {
+		name := strconv.Itoa(n)
+		if label != "" {
+			name += ": " + label
+		}
+		if !used[n] && !names[name] {
+			return name, nil
 		}
 	}
-	return "", fmt.Errorf("no free workspace name for %q", name)
+	return "", fmt.Errorf("no free workspace number for %q", label)
+}
+
+// workspaceNumber matches the number i3 reads at the start of a workspace
+// name ("4", "4: docs", "7 docs") and what follows it.
+var workspaceNumber = regexp.MustCompile(`^\d+(?::\s*|\s+)?`)
+
+// workspaceLabel is a workspace name without its number: "4: docs" and
+// "4 docs" give "docs", "4" gives "".
+func workspaceLabel(name string) string {
+	return strings.TrimSpace(workspaceNumber.ReplaceAllString(strings.TrimSpace(name), ""))
 }
 
 // layoutDir holds the layout file while i3 reads it. It is under claudio's
@@ -330,11 +384,13 @@ func (m *i3Manager) Restore(l Layout, name string) (string, error) {
 	if len(l.Windows()) == 0 {
 		return "", fmt.Errorf("layout of %q has no windows", l.Workspace)
 	}
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = l.Workspace
+	label := strings.TrimSpace(name)
+	if label == "" {
+		label = workspaceLabel(l.Workspace)
 	}
-	ws, err := m.freeWorkspace(name)
+	// Quotes would end the workspace name in the i3 command.
+	label = strings.NewReplacer(`"`, "", `\`, "").Replace(label)
+	ws, err := m.newWorkspace(label)
 	if err != nil {
 		return "", err
 	}

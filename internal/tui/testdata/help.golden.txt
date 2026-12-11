@@ -29,6 +29,7 @@ claudio  ▸  :help
 │    :starred         hide / show the ★ Starred panel                                                                                                        │
 │    :help            this help (same as ?)                                                                                                                  │
 │    :artifacts       files Claude wrote or edited in the session under the cursor                                                                           │
+│    :board [verb]    each project's open sessions and window layout, saved every few minutes (suspend, resume, save, forget [name])                         │
 │    :color [#hex]    pick the project colour (client #hex for the whole client, reset)                                                                      │
 │    :cmd             saved shell commands for this project (:cmd add [-g] <name> :: <command>)                                                              │
 │    :handoff [KEY..                                                                                                                                         │
@@ -54,6 +55,7 @@ claudio  ▸  :help
 │    ?                this help                                                                                                                              │
 │    Ctrl+C           quit (safety)                                                                                                                          │
 │    a                artifacts of the session under the cursor                                                                                              │
+│    b                boards                                                                                                                                 │
 │    v                read the conversation of the session under the cursor                                                                                  │
 │                                                                                                                                                            │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯

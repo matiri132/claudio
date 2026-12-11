@@ -496,13 +496,12 @@ func runWM(args []string) error {
 		if err := json.Unmarshal(data, &layouts); err != nil {
 			return fmt.Errorf("%s: %w", args[0], err)
 		}
-		for i, l := range layouts {
-			name := l.Workspace
+		for _, l := range layouts {
+			// Each layout gets a workspace of its own with the next free
+			// number; without a name it keeps the label it was saved with.
+			name := ""
 			if len(args) > 1 {
 				name = args[1]
-				if i > 0 {
-					name = fmt.Sprintf("%s:%d", args[1], i+1)
-				}
 			}
 			ws, err := lm.Restore(l, name)
 			if err != nil {

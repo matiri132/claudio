@@ -32,6 +32,9 @@ func TestMain(m *testing.M) {
 			Run:      func(string, ...string) (string, error) { return "", exec.ErrNotFound },
 		}
 	}
+	// The boards observer reads the window manager on every refresh; the
+	// boards tests turn it back on (boardsTest).
+	boardsObserving = false
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

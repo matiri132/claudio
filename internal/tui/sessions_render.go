@@ -36,6 +36,9 @@ func (v *SessionsView) ContentView() string {
 	if starred := v.renderStarredBox(); starred != "" {
 		parts = append(parts, starred)
 	}
+	if panels := v.mainPanelLines(); len(panels) > 0 {
+		parts = append(parts, strings.Join(panels, "\n"))
+	}
 	parts = append(parts, header, body)
 	if toast := v.renderToast(); toast != "" {
 		parts = append(parts, toast)

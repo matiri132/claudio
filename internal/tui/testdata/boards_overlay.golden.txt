@@ -1,0 +1,44 @@
+╭──────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
+│ Claude                                       ││ Cheatsheet                                                   ││ claudio                                      │
+│ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
+│ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
+│ Live:     0                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
+│ Sessions: 3                                  ││   <:q>         quit                                          ││                                              │
+│ Today:    0 tok                              ││                                                              ││                                              │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
+claudio  ▸  :board
+
+▸ ● acme-api           open       ws 3           2 sessions                                                                                       saved 0s ago
+
+  acme-api  /home/u/acme-api
+    · 3             ACME-118 ACME-121 nightly ETL retries
+    · 3             Rotate TLS certificates
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+2 groups • 3 sessions • 0 live
+[↵] resume / focus • [S] suspend • [w] save now • [x] forget • [esc] back

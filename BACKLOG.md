@@ -104,6 +104,18 @@ Larger work items, often touching multiple packages.
   Honest caveats: templates are soft (Claude can be talked out of
   rules), skills require user opt-in, CLAUDE.md uses context budget,
   hard to A/B test discipline outcomes.
+- **Board view with session cards** — inside a board, one card per session
+  with its ticket, state and time in it (`working 3m`, `needs you 40s`),
+  context and cost; counters of working / waiting sessions in the panel.
+- **Attention queue** — the sessions that wait for the user first, then
+  the finished ones, oldest first; one key jumps to the next and focuses
+  its window. A session stays marked until it is looked at.
+- **Boards on sway and Hyprland** — they can focus and list windows, but
+  have no equivalent of i3's `append_layout`; restoring would mean moving
+  and resizing each window after it opens.
+- **Boards across a `/clear` or `/resume` inside a window** — the window's
+  role names the session it was opened for; follow the session the process
+  reports (`~/.claude/sessions/<pid>.json`) instead.
 - **Subagent visualization in describe** — Task tool runs live as
   sub-JSONLs under `~/.claude/projects/<encoded>/<uuid>/subagents/`. The
   session describe card could nest them under their parent with `↪`.

@@ -68,11 +68,45 @@ type LayoutManager interface {
 	// one of the given windows. Other windows on those workspaces are left
 	// out of the layout.
 	Snapshot(windows []WindowID) ([]Layout, error)
-	// Restore switches to an empty workspace named after name (or a
-	// variant of it, when that one is in use) and prepares it so the
-	// windows of the layout take their saved places as they open. It
+	// Restore switches to a new, empty workspace labelled name (the
+	// label of the saved workspace when name is "") and prepares it so
+	// the windows of the layout take their saved places as they open. It
 	// returns the workspace it used.
 	Restore(l Layout, name string) (string, error)
+}
+
+// Placement is one of claudio's session windows and where it is.
+type Placement struct {
+	Window WindowID
+	// Workspace is the name of the workspace that holds the window, ""
+	// for a window on no workspace (i3's scratchpad).
+	Workspace string
+	// Floating windows are not part of a tiling layout.
+	Floating bool
+}
+
+// SessionID is the session claudio opened the window for, taken from its
+// role. "" when the window has no claudio role.
+func (p Placement) SessionID() string {
+	id, ok := strings.CutPrefix(p.Window.Role, RolePrefix)
+	if !ok {
+		return ""
+	}
+	return id
+}
+
+// WindowLister is the optional capability of listing every window claudio
+// opened for a session, wherever it is. Only managers that can match
+// windows by role provide it: a title marker is too short to name a
+// session.
+type WindowLister interface {
+	Windows() ([]Placement, error)
+}
+
+// Closer is the optional capability of closing a window, which ends the
+// program running in it: the terminal hangs up on the session's process.
+type Closer interface {
+	Close(w WindowID) error
 }
 
 // Decoration is the header of a session window.
@@ -133,6 +167,52 @@ func (l Layout) Windows() []string {
 	}
 	walk(l.Root)
 	return out
+}
+
+// Only returns the layout with just the windows keep accepts, rebuilt the
+// way Snapshot builds one: a split left with one child is replaced by that
+// child, and the shares of the children that remain are scaled so they
+// fill their parent again. ok is false when no window is left.
+func (l Layout) Only(keep func(role string) bool) (Layout, bool) {
+	root, ok := only(l.Root, keep)
+	if !ok {
+		return Layout{}, false
+	}
+	if root.Window != "" {
+		root = Node{Split: l.Root.Split, Children: []Node{root}}
+		root.Children[0].Percent = 1
+	}
+	root.Percent = 1
+	return Layout{Workspace: l.Workspace, Root: root}, true
+}
+
+func only(n Node, keep func(string) bool) (Node, bool) {
+	if n.Window != "" {
+		return n, keep(n.Window)
+	}
+	var kids []Node
+	for _, c := range n.Children {
+		if k, ok := only(c, keep); ok {
+			kids = append(kids, k)
+		}
+	}
+	switch len(kids) {
+	case 0:
+		return Node{}, false
+	case 1:
+		kids[0].Percent = n.Percent
+		return kids[0], true
+	}
+	sum := 0.0
+	for _, k := range kids {
+		sum += k.Percent
+	}
+	if sum > 0 {
+		for i := range kids {
+			kids[i].Percent /= sum
+		}
+	}
+	return Node{Split: n.Split, Percent: n.Percent, Children: kids}, true
 }
 
 // ErrUnsupported means no supported window manager was found.
@@ -202,6 +282,12 @@ func Capabilities(m Manager) []string {
 	}
 	if _, ok := m.(Locator); ok {
 		caps = append(caps, "workspaces")
+	}
+	if _, ok := m.(WindowLister); ok {
+		caps = append(caps, "window list")
+	}
+	if _, ok := m.(Closer); ok {
+		caps = append(caps, "close")
 	}
 	return caps
 }
