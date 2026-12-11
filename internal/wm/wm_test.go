@@ -61,9 +61,9 @@ func TestDetect(t *testing.T) {
 		name  string
 		caps  []string
 	}{
-		{map[string]string{"XDG_CURRENT_DESKTOP": "i3", "DISPLAY": ":0"}, []string{"i3-msg", "xdotool"}, "i3", []string{"focus", "layouts", "headers", "workspaces"}},
-		{map[string]string{"I3SOCK": "/run/i3"}, []string{"i3-msg"}, "i3", []string{"focus", "layouts", "headers", "workspaces"}},
-		{map[string]string{"SWAYSOCK": "/run/sway"}, []string{"swaymsg"}, "sway", []string{"focus", "headers", "workspaces"}},
+		{map[string]string{"XDG_CURRENT_DESKTOP": "i3", "DISPLAY": ":0"}, []string{"i3-msg", "xdotool"}, "i3", []string{"focus", "layouts", "headers", "workspaces", "window list", "close"}},
+		{map[string]string{"I3SOCK": "/run/i3"}, []string{"i3-msg"}, "i3", []string{"focus", "layouts", "headers", "workspaces", "window list", "close"}},
+		{map[string]string{"SWAYSOCK": "/run/sway"}, []string{"swaymsg"}, "sway", []string{"focus", "headers", "workspaces", "close"}},
 		{map[string]string{"HYPRLAND_INSTANCE_SIGNATURE": "x"}, []string{"hyprctl"}, "Hyprland", []string{"focus"}},
 		{map[string]string{"DISPLAY": ":0", "XDG_CURRENT_DESKTOP": "XFCE"}, []string{"xdotool"}, "X11 (xdotool)", []string{"focus"}},
 		// GNOME on Wayland: nothing we can drive.
@@ -235,12 +235,12 @@ func TestI3Restore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// "board" and "board:2" exist: the next free name is used.
-	if ws != "board:3" {
-		t.Errorf("workspace = %q, want board:3", ws)
+	// Workspaces 2 and 4 exist: the lowest free number is used.
+	if ws != "1: board" {
+		t.Errorf("workspace = %q, want 1: board", ws)
 	}
 	n := len(*calls)
-	if (*calls)[n-2][1] != `workspace "board:3"` || !strings.HasPrefix((*calls)[n-1][1], "append_layout ") {
+	if (*calls)[n-2][1] != `workspace "1: board"` || !strings.HasPrefix((*calls)[n-1][1], "append_layout ") {
 		t.Errorf("commands = %q", (*calls)[n-2:])
 	}
 	if !strings.HasPrefix(layoutFile, layoutDir()) {
@@ -251,8 +251,8 @@ func TestI3Restore(t *testing.T) {
 	}
 	testkit.Golden(t, "append_layout.golden.json", []byte(layoutJSON+"\n"))
 
-	// A free name is used as is; an empty name falls back to the saved one.
-	if ws, _ := lm.Restore(layouts[1], ""); ws != "7 docs" {
+	// An empty name keeps the label of the saved workspace, not its number.
+	if ws, _ := lm.Restore(layouts[1], ""); ws != "1: docs" {
 		t.Errorf("empty name: workspace = %q", ws)
 	}
 	if _, err := lm.Restore(Layout{Workspace: "x"}, "x"); err == nil {
@@ -274,5 +274,117 @@ func TestI3RestoreFailures(t *testing.T) {
 	})
 	if _, err := Detect(env).(LayoutManager).Restore(l, "w"); err == nil || !strings.Contains(err.Error(), "rejected the layout") {
 		t.Errorf("rejected layout: %v", err)
+	}
+}
+
+func TestI3NewWorkspaceSkipsUsedNumbersAndNames(t *testing.T) {
+	testkit.Home(t)
+	env, calls := i3Env(func(c call) (string, error) {
+		if reflect.DeepEqual(c, call{"i3-msg", "-t", "get_workspaces"}) {
+			return `[{"num":1,"name":"1"},{"num":2,"name":"2: mail"},{"num":-1,"name":"3: acme"}]`, nil
+		}
+		return ok, nil
+	})
+	l := Layout{Workspace: "4: acme", Root: Node{Split: "h", Percent: 1, Children: []Node{{Window: "claudio-a", Percent: 1}}}}
+	ws, err := Detect(env).(LayoutManager).Restore(l, `ac"me`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1 and 2 are taken by number, "3: acme" by name; the quote is dropped.
+	if ws != "4: acme" {
+		t.Errorf("workspace = %q, want 4: acme (calls %q)", ws, *calls)
+	}
+}
+
+func TestWorkspaceLabel(t *testing.T) {
+	for in, want := range map[string]string{
+		"4": "", "4: docs": "docs", "7 docs": "docs", "docs": "docs", " 12:  web ": "web", "": "",
+	} {
+		if got := workspaceLabel(in); got != want {
+			t.Errorf("workspaceLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestI3Windows(t *testing.T) {
+	env, _ := i3Env(func(c call) (string, error) {
+		if reflect.DeepEqual(c, call{"i3-msg", "-t", "get_tree"}) {
+			return fixture(t, "i3-tree.json"), nil
+		}
+		return "", errors.New("unexpected")
+	})
+	got, err := Detect(env).(WindowLister).Windows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, p := range got {
+		lines = append(lines, p.SessionID()+" @ "+p.Workspace+map[bool]string{true: " (floating)"}[p.Floating])
+	}
+	testkit.GoldenJSON(t, "windows.golden.json", lines)
+	if len(got) == 0 || got[0].SessionID() != "aaaaaaaa-0000-4000-8000-000000000001" || got[0].Workspace != "4" {
+		t.Errorf("first window = %+v", got)
+	}
+	if (Placement{Window: WindowID{Role: "browser"}}).SessionID() != "" {
+		t.Error("a window without a claudio role has no session")
+	}
+}
+
+func TestClose(t *testing.T) {
+	env, calls := i3Env(func(call) (string, error) { return ok, nil })
+	if err := Detect(env).(Closer).Close(ForSession(sid)); err != nil {
+		t.Fatal(err)
+	}
+	want := `[window_role="^claudio-1a2b3c4d-0000-4000-8000-000000000000$"] kill`
+	if got := (*calls)[0][1]; got != want {
+		t.Errorf("command = %s\nwant      %s", got, want)
+	}
+	env, _ = i3Env(func(call) (string, error) { return fail, nil })
+	if err := Detect(env).(Closer).Close(ForSession(sid)); !errors.Is(err, ErrNotFound) {
+		t.Errorf("no window: %v", err)
+	}
+}
+
+func TestLayoutOnly(t *testing.T) {
+	l := Layout{Workspace: "4", Root: Node{Split: "h", Percent: 1, Children: []Node{
+		{Window: "a", Percent: 0.3},
+		{Split: "v", Percent: 0.7, Children: []Node{{Window: "b", Percent: 0.25}, {Window: "c", Percent: 0.75}}},
+	}}}
+	keep := func(roles ...string) func(string) bool {
+		return func(r string) bool {
+			for _, k := range roles {
+				if k == r {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	// Dropping b leaves the right column with c alone: c takes its share.
+	got, ok := l.Only(keep("a", "c"))
+	want := Layout{Workspace: "4", Root: Node{Split: "h", Percent: 1, Children: []Node{
+		{Window: "a", Percent: 0.3}, {Window: "c", Percent: 0.7},
+	}}}
+	if !ok || !reflect.DeepEqual(got, want) {
+		t.Errorf("Only(a, c) = %+v", got)
+	}
+	// Dropping a: the right column fills the workspace and b, c keep their shares.
+	got, _ = l.Only(keep("b", "c"))
+	if got.Root.Split != "v" || got.Root.Percent != 1 || !reflect.DeepEqual(got.Windows(), []string{"b", "c"}) {
+		t.Errorf("Only(b, c) = %+v", got)
+	}
+	// One window left: wrapped in the workspace's split.
+	got, _ = l.Only(keep("b"))
+	if got.Root.Split != "h" || len(got.Root.Children) != 1 || got.Root.Children[0].Window != "b" || got.Root.Children[0].Percent != 1 {
+		t.Errorf("Only(b) = %+v", got)
+	}
+	// Shares of the remaining siblings are scaled to fill the parent.
+	three := Layout{Root: Node{Split: "h", Percent: 1, Children: []Node{{Window: "a", Percent: 0.5}, {Window: "b", Percent: 0.25}, {Window: "c", Percent: 0.25}}}}
+	got, _ = three.Only(keep("b", "c"))
+	if got.Root.Children[0].Percent != 0.5 || got.Root.Children[1].Percent != 0.5 {
+		t.Errorf("rescaled = %+v", got)
+	}
+	if _, ok := l.Only(keep()); ok {
+		t.Error("nothing kept must report false")
 	}
 }
