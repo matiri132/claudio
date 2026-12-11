@@ -397,6 +397,9 @@ func (v *SessionsView) HelpLine() string {
 	switch v.mode {
 	case modeGroups:
 		if v.activityFocus {
+			if it := v.activityCursor(); it != nil && it.entry.Board != nil {
+				return renderHelp("[↵/l] board list • [b] boards • [tab/esc] projects • [:] cmd • [↑↓/jk] nav")
+			}
 			return renderHelp("[↵/l] focus / resume • [d] describe • [s] star • [1-9] resume ★ • [tab/esc] projects • [:] cmd • [↑↓/jk] nav")
 		}
 		if v.activityRows() > 0 {

@@ -471,6 +471,7 @@ func activityBoards() ([]activity.Board, error) {
 			Sessions: len(b.Members),
 			SavedAt:  b.SavedAt,
 			State:    string(b.State),
+			Since:    b.Since,
 			Note:     note,
 		})
 	}

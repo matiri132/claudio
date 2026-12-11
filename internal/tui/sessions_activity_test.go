@@ -80,7 +80,7 @@ func newActivityApp(t *testing.T, width, height int, boards ...activity.Board) *
 }
 
 func TestActivitySnapshots(t *testing.T) {
-	board := activity.Board{Name: "acme-api", Projects: []string{"/home/u/acme-api"}, Sessions: 3, SavedAt: activityNow.Add(-2 * time.Hour), State: "suspended", Note: "ws 3 · 3 sessions"}
+	board := activity.Board{Name: "acme-api", Projects: []string{"/home/u/acme-api"}, Sessions: 3, SavedAt: activityNow.Add(-2 * time.Hour), State: "suspended", Since: activityNow.Add(-5 * time.Hour), Note: "ws 3 · 3 sessions"}
 	t.Run("activity_160", func(t *testing.T) {
 		app := newActivityApp(t, 160, 45, board)
 		snapshot(t, app, "activity_160")

@@ -25,7 +25,7 @@ claudio  ▸  :sessions
 │ ▌  ACME-118 +1  ◐ working 3m                     ▌  ACME-130  ! needs you 40s                    │
 │ ▌ nightly ETL retries                  62% · 1m  ▌ rotate TLS certificates              18% · 2m │
 │ ▌ no ticket ○ closed                             ▌ ▣ board acme-api                    suspended │
-│ ▌ explore flaky tests                        1d  ▌ ws 3 · 3 sessions                saved 2h ago │
+│ ▌ explore flaky tests                        1d  ▌ ws 3 · 3 sessions            suspended 5h ago │
 │ ■ initech-web  1 · /home/u/initech-web ───────────────────────────────────────────────────────── │
 │ ▌  WEB-42  ✓ done 2m                                                                             │
 │ ▌ landing page copy                    91% · 2m                                                  │

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -518,7 +519,11 @@ func (v *SessionsView) renderCard(e activity.Entry, color string, w int, selecte
 			note = plural(b.Sessions, "session", "sessions")
 		}
 		l2 = " " + faintStyle.Render(note)
-		r2 = faintStyle.Render("saved " + humanAge(timeNow().Sub(b.SavedAt)) + " ago")
+		when := "saved " + ageSince(b.SavedAt) + " ago"
+		if b.State != "" && b.State != "open" && !b.Since.IsZero() {
+			when = b.State + " " + ageSince(b.Since) + " ago"
+		}
+		r2 = faintStyle.Render(when)
 	} else {
 		s := *e.Session
 		l1 = " " + ticketBadge(s, color) + " " + statusText(s)
@@ -532,7 +537,7 @@ func (v *SessionsView) renderCard(e activity.Entry, color string, w int, selecte
 		if s.ContextPct != nil {
 			meta = append(meta, ctxText(*s.ContextPct))
 		}
-		meta = append(meta, faintStyle.Render(humanAge(timeNow().Sub(s.LastActivity))))
+		meta = append(meta, faintStyle.Render(ageSince(s.LastActivity)))
 		r2 = strings.Join(meta, faintStyle.Render(" · "))
 	}
 	bar := colorName(cardBar, color)
@@ -542,6 +547,12 @@ func (v *SessionsView) renderCard(e activity.Entry, color string, w int, selecte
 		return line1, line2
 	}
 	return bar + spread(l1, r1, w-1), bar + spread(l2, r2, w-1)
+}
+
+// ageSince is how long ago t was, never negative: a clock that moved back
+// shows "0s", not "-3s".
+func ageSince(t time.Time) string {
+	return humanAge(max(timeNow().Sub(t), 0))
 }
 
 // boardStateText colours the state of a board like the state of a
@@ -575,7 +586,7 @@ func ticketBadge(s domain.SessionSummary, color string) string {
 func statusText(s domain.SessionSummary) string {
 	since := ""
 	if !s.StatusSince.IsZero() {
-		since = " " + humanAge(timeNow().Sub(s.StatusSince))
+		since = " " + ageSince(s.StatusSince)
 	}
 	switch s.Status {
 	case domain.StatusWaiting:
