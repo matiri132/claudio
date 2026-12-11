@@ -15,6 +15,7 @@ import (
 
 	"github.com/matiri132/claudio/internal/tui/table"
 
+	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/claudefs"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
@@ -33,8 +34,10 @@ import (
 var timeNow = time.Now
 
 type sessionsLoadedMsg struct {
-	groups []domain.Group
-	err    error
+	groups    []domain.Group
+	boards    []activity.Board
+	boardsErr error
+	err       error
 }
 
 type refreshTickMsg struct{}
@@ -165,13 +168,6 @@ var (
 			BorderForeground(lipgloss.Color("87")).
 			Padding(0, 1)
 
-	// starredBoxStyle outlines the "★ Starred" panel above the main list.
-	// Gold border, distinct from the body box (gray) and the move picker
-	// (cyan), so the eye lands on starred items first.
-	starredBoxStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("220")).
-			Padding(0, 1)
 	starHotkeyStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("220")).
 			Bold(true)
@@ -217,22 +213,31 @@ type SessionsView struct {
 	moveCreate             textinput.Model // folder name typed in the :move browser
 	cursorMoveName         string
 	moveRowItems           []moveRowItem
-	starredSessions        []domain.SessionSummary // populated each refresh, sorted by LastActivity desc
-	hideStarred            bool                    // mirrors meta.HideStarred(); toggle via :starred
-	displayRows            []displayRow
-	expandedGroups         map[string]bool
-	helpReturnTo           viewMode
-	lastBuiltMode          viewMode
-	tableInitialized       bool
-	cursorGroupPath        string
-	cursorUserGroup        string
-	cursorSessionID        string
-	cursorTrashID          string
-	width                  int
-	height                 int
-	currentToast           *toast
-	refreshing             bool
-	spinnerFrame           int
+	// activity panel (sessions_activity.go)
+	activityProjects   []activity.Project // what the panel shows, rebuilt each refresh
+	activityItemsCache []activityItem     // its cards in display order
+	activityBoards     []activity.Board   // boards from the last load
+	activityDays       int                // window of days; [activity] days, or :activity N
+	activityFocus      bool               // the panel, not the project list, has the focus
+	activitySel        string             // key of the selected card, kept across refreshes
+	activityIdx        int                // index of the selected card
+	activityOffset     int                // first content line on screen
+	hideActivity       bool               // mirrors meta.HideActivity(); toggle via :activity
+	boardsErr          string             // last error reading the boards, already shown
+	displayRows        []displayRow
+	expandedGroups     map[string]bool
+	helpReturnTo       viewMode
+	lastBuiltMode      viewMode
+	tableInitialized   bool
+	cursorGroupPath    string
+	cursorUserGroup    string
+	cursorSessionID    string
+	cursorTrashID      string
+	width              int
+	height             int
+	currentToast       *toast
+	refreshing         bool
+	spinnerFrame       int
 }
 
 func NewSessionsView(cfg config.Config, meta *metadata.Store) *SessionsView {
@@ -240,6 +245,10 @@ func NewSessionsView(cfg config.Config, meta *metadata.Store) *SessionsView {
 		cfg:            cfg,
 		meta:           meta,
 		expandedGroups: map[string]bool{},
+		activityDays:   cfg.Activity.Days,
+	}
+	if meta != nil {
+		v.hideActivity = meta.HideActivity()
 	}
 	v.rebuildTable()
 	return v
@@ -266,6 +275,10 @@ func (v *SessionsView) pushToast(kind toastKind, text string, d time.Duration) {
 // that need a session target (`:delete`).
 func (v *SessionsView) CursorSession() *domain.SessionSummary {
 	switch v.mode {
+	case modeGroups:
+		if it := v.activityCursor(); it != nil {
+			return it.entry.Session // nil on a board
+		}
 	case modeDescribeSession:
 		return v.describedSession
 	case modeDetail:
@@ -310,6 +323,12 @@ func resolveTargetCwd(input, relativeTo string) (string, error) {
 }
 
 func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
+	out, cmd := v.update(msg)
+	v.syncTableFocus()
+	return out, cmd
+}
+
+func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		v.width = m.Width
@@ -331,7 +350,21 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		if v.mode == modeNew {
 			return v, v.handleNewKey(m)
 		}
+		if v.mode == modeGroups && v.activityFocus {
+			if cmd, ok := v.handleActivityKey(m); ok {
+				return v, cmd
+			}
+		}
 		switch m.String() {
+		case "tab", "shift+tab":
+			if v.mode == modeGroups && v.activityRows() > 0 {
+				if len(v.activityItemsCache) == 0 {
+					v.Info("nothing in the activity panel")
+					return v, nil
+				}
+				v.setActivityFocus(true)
+			}
+			return v, nil
 		case "r":
 			return v, v.refreshCmd()
 		case "enter", "l":
@@ -353,12 +386,12 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				return v, v.toggleStarOnCursor()
 			}
 		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-			if v.starredPanelMode() && !v.hideStarred {
-				return v, v.resumeStarred(int(m.String()[0] - '1'))
+			if v.mode == modeGroups && v.activityRows() > 0 {
+				return v, v.resumeStarred(int(m.String()[0] - '0'))
 			}
 		case "!", "@", "#", "$", "%", "^", "&", "*", "(":
-			if v.starredPanelMode() && !v.hideStarred {
-				return v, v.unstarStarredAt(shiftDigitIndex(m.String()))
+			if v.mode == modeGroups && v.activityRows() > 0 {
+				return v, v.unstarStarredAt(shiftDigitIndex(m.String()) + 1)
 			}
 		case "j", "k":
 			if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash || v.mode == modeMove || v.mode == modeRoadmap {
@@ -412,6 +445,15 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			v.Error("load failed: " + m.err.Error())
 		}
 		v.groups = m.groups
+		v.activityBoards = m.boards
+		// Every refresh reads the boards again: warn once per error,
+		// not every five seconds.
+		if m.boardsErr == nil {
+			v.boardsErr = ""
+		} else if m.boardsErr.Error() != v.boardsErr {
+			v.boardsErr = m.boardsErr.Error()
+			v.Warn("boards: " + v.boardsErr)
+		}
 		if v.selected != nil {
 			match := findGroup(m.groups, v.selected.Path)
 			if match != nil {
@@ -423,8 +465,18 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				v.describedSession = nil
 			}
 		}
-		if v.mode == modeDescribeSession && v.describedSession != nil && v.selected != nil {
-			fresh := findSession(v.selected.Sessions, v.describedSession.ID)
+		if v.mode == modeDescribeSession && v.describedSession != nil {
+			// Described from a project's list, or from the activity panel.
+			var fresh *domain.SessionSummary
+			if v.selected != nil {
+				fresh = findSession(v.selected.Sessions, v.describedSession.ID)
+			} else {
+				for gi := range v.groups {
+					if fresh = findSession(v.groups[gi].Sessions, v.describedSession.ID); fresh != nil {
+						break
+					}
+				}
+			}
 			if fresh != nil {
 				v.describedSession = fresh
 			}
@@ -435,15 +487,18 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				v.mode = modeGroups
 			}
 		}
-		if v.meta != nil {
-			v.hideStarred = v.meta.HideStarred()
-		}
-		v.refreshStarred()
+		v.refreshActivity()
 		v.rebuildTable()
 		if cmd := runLoadedObservers(v.cfg, m.groups); cmd != nil {
 			return v, cmd
 		}
 	case PanelsChangedMsg:
+		// A board may have been saved: show it without waiting for the
+		// next refresh.
+		if boards, err := listBoards(); err == nil {
+			v.activityBoards = boards
+			v.refreshActivity()
+		}
 		v.rebuildTable()
 	case ResultMsg:
 		switch {
@@ -653,17 +708,7 @@ func (v *SessionsView) spawnSelected() tea.Cmd {
 	if s == nil {
 		return nil
 	}
-	if s.Live {
-		// A second claude on the same transcript would corrupt it. Take
-		// the user to the window where it is already running instead.
-		return focusSessionCmd(*s)
-	}
-	cwd := s.Cwd
-	if cwd == "" {
-		cwd = s.ProjectDecoded
-	}
-	v.refreshing = true
-	return tea.Batch(resumeCmd(v.cfg, cwd, s.ID, v.windowTitle(*s), displayTitle(*s)), spinnerTickCmd())
+	return v.openSession(*s)
 }
 
 func (v *SessionsView) handleYes() tea.Cmd {
@@ -838,7 +883,8 @@ func loadSessionsCmd(owner map[string]string) tea.Cmd {
 		}
 		enrichSessions(sessions)
 		groups := domain.BuildGroups(sessions, pathutil.Home(), owner)
-		return sessionsLoadedMsg{groups: groups}
+		boards, boardsErr := listBoards()
+		return sessionsLoadedMsg{groups: groups, boards: boards, boardsErr: boardsErr}
 	}
 }
 

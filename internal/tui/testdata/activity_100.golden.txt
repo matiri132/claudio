@@ -1,0 +1,37 @@
+╭────────────────────────────╮╭──────────────────────────────────────╮╭────────────────────────────╮
+│ Claude                     ││ Cheatsheet                           ││ claudio                    │
+│ Used 5h:  (—)              ││   <?>          help / commands       ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮        │
+│ Used 7d:  (—)              ││   <:rename>    rename project        ││ │  │  ├─┤│ ││ │││ │        │
+│ Live:     3                ││   <:group>     manage groups         ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯        │
+│ Sessions: 6                ││   <:q>         quit                  ││                            │
+│ Today:    —                ││                                      ││                            │
+╰────────────────────────────╯╰──────────────────────────────────────╯╰────────────────────────────╯
+claudio  ▸  :sessions
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│       PROJECT       WORKING DIR                  SESSIONS     TURNS     TOKENS        LAST       │
+│──────────────────────────────────────────────────────────────────────────────────────────────────│
+│ !     acme-api      /home/u/acme-api             2/4          0         0             1m         │
+│ ✓     initech-web   /home/u/initech-web          1/1          0         0             2m         │
+│       globex-infra  /home/u/globex-infra         1            0         0             30d        │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+│                                                                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Activity  open · starred · last 3 days       1 needs you · 1 working · 1 done · 3 open · 1 board │
+│ ■ acme-api  4 · /home/u/acme-api ─────────────────────────────────────────────────────────────── │
+│ ▌  ACME-118 +1  ◐ working 3m                     ▌  ACME-130  ! needs you 40s                    │
+│ ▌ nightly ETL retries                  62% · 1m  ▌ rotate TLS certificates              18% · 2m │
+│ ▌ no ticket ○ closed                             ▌ ▣ board acme-api                    suspended │
+│ ▌ explore flaky tests                        1d  ▌ ws 3 · 3 sessions            suspended 5h ago │
+│ ■ initech-web  1 · /home/u/initech-web ───────────────────────────────────────────────────────── │
+│ ▌  WEB-42  ✓ done 2m                                                                             │
+│ ▌ landing page copy                    91% · 2m                                                  │
+│ ■ globex-infra  1 · /home/u/globex-infra ─────────────────────────────────────────────────────── │
+│ ▌  OPS-7  ○ closed                           ★1                                                  │
+│ ▌ terraform state migration                 30d                                                  │
+└──────────────────────────────────────────────────────────────────────────────────────────────────┘
+3 groups • 6 sessions • 3 live • 1 waiting
+[↵/l] open • [tab] activity • [d] describe • [1-9] resume ★ • [⇧1-9] unstar • [r] refresh • [:] cmd 

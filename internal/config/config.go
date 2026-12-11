@@ -20,6 +20,14 @@ type Config struct {
 	Clients  ClientsConfig  `toml:"clients"`
 	Titles   TitlesConfig   `toml:"titles"`
 	Boards   BoardsConfig   `toml:"boards"`
+	Activity ActivityConfig `toml:"activity"`
+}
+
+// ActivityConfig controls the activity panel of the home screen.
+type ActivityConfig struct {
+	// Days: the panel lists the sessions used in this many days, besides
+	// the open and starred ones. 0 lists only those.
+	Days int `toml:"days"`
 }
 
 // BoardsConfig controls the automatic save of boards (see internal/boards).
@@ -149,8 +157,9 @@ func Default() Config {
 			Limit5h: defaultLimit5h,
 			Limit7d: defaultLimit7d,
 		},
-		New:     NewConfig{DefaultBase: "~/"},
-		Clients: ClientsConfig{Roots: []string{"~/clientes/*"}},
+		New:      NewConfig{DefaultBase: "~/"},
+		Clients:  ClientsConfig{Roots: []string{"~/clientes/*"}},
+		Activity: ActivityConfig{Days: 3},
 	}
 }
 

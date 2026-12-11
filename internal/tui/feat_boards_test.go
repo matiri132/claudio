@@ -244,8 +244,8 @@ func TestBoardsAutosavePanelAndClose(t *testing.T) {
 	if list[0].State != boards.Closed || len(list[0].Members) != 2 || list[1].State != boards.Closed {
 		t.Fatalf("boards after closing every window = %+v", list)
 	}
-	if !strings.Contains(app.View(), "closed 0s ago") {
-		t.Errorf("panel does not show the closed boards:\n%s", app.View())
+	if view := app.View(); !strings.Contains(view, "board acme-api") || strings.Count(view, "closed") < 2 {
+		t.Errorf("activity panel does not show the closed boards:\n%s", view)
 	}
 }
 

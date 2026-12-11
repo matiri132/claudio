@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/boards"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
@@ -26,7 +27,7 @@ import (
 
 // Boards: each project's open sessions and the layout of their windows,
 // saved on their own every few minutes while claudio runs
-// (internal/boards). The project list shows them in a panel; b opens the
+// (internal/boards). The activity panel shows them as cards; b opens the
 // board list, where a board is suspended (its windows close and its
 // sessions end) and resumed later on new, empty workspaces with the same
 // layout.
@@ -392,10 +393,6 @@ func plural(n int, one, many string) string {
 }
 
 var (
-	boardBoxStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("75")).
-			Padding(0, 1)
 	boardTitleStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Bold(true)
 	boardOpenStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("46"))
 	boardPausedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
@@ -407,8 +404,6 @@ const (
 	boardOpenGlyph      = "●"
 	boardSuspendedGlyph = "‖"
 	boardClosedGlyph    = "○"
-	// boardsPanelRows caps the boards shown in the panel.
-	boardsPanelRows = 4
 )
 
 func boardGlyph(st boards.State) string {
@@ -456,25 +451,31 @@ func minInt(a, b int) int {
 	return b
 }
 
-// renderBoardsPanel is the "Boards" box of the project list.
-func renderBoardsPanel(v boardsView, width int) []string {
-	if len(v.list) == 0 {
-		return nil
-	}
-	frame := width - 2
-	inner := frame - 2
-	title := boardTitleStyle.Render("▦ Boards")
-	hint := boardFaint.Render("[b] suspend · resume · save")
-	gap := maxInt(1, inner-lipgloss.Width(title)-lipgloss.Width(hint))
-	rows := []string{title + strings.Repeat(" ", gap) + hint}
-	for i, b := range v.list {
-		if i == boardsPanelRows {
-			rows = append(rows, boardFaint.Render(fmt.Sprintf("+ %d more — b to see them all", len(v.list)-boardsPanelRows)))
-			break
+// activityBoards lists the boards for the activity panel of the home
+// screen, one card under each board's project. Enter on a card opens the
+// board list on that board. It reads the boards kept in memory.
+func activityBoards() ([]activity.Board, error) {
+	v := boardsSt.view()
+	out := make([]activity.Board, 0, len(v.list))
+	for _, b := range v.list {
+		note := plural(len(b.Members), "session", "sessions")
+		if n := v.outside[b.Project]; n > 0 {
+			note += fmt.Sprintf(" (+%d open)", n)
 		}
-		rows = append(rows, boardRow(b, v.outside[b.Project], inner))
+		if ws := wsList(b); ws != "" {
+			note = ws + " · " + note
+		}
+		out = append(out, activity.Board{
+			Name:     b.Name,
+			Projects: []string{b.Project},
+			Sessions: len(b.Members),
+			SavedAt:  b.SavedAt,
+			State:    string(b.State),
+			Since:    b.Since,
+			Note:     note,
+		})
 	}
-	return strings.Split(boardBoxStyle.Width(frame).Render(strings.Join(rows, "\n")), "\n")
+	return out, nil
 }
 
 // boardsOverlay is the list of every board with the sessions of the one
@@ -663,7 +664,13 @@ func boardTarget(a *App, name string) (string, error) {
 
 func init() {
 	RegisterLoadedObserver(boardsSt.observe)
-	RegisterMainPanel(func(width int) []string { return renderBoardsPanel(boardsSt.view(), width) })
+	RegisterBoards(activityBoards, func(a *App, b activity.Board) tea.Cmd {
+		project := ""
+		if len(b.Projects) > 0 {
+			project = b.Projects[0]
+		}
+		return a.OpenOverlay(newBoardsOverlay(a.Config(), project, ""))
+	})
 	RegisterCommand(Command{
 		Names:   []string{"board", "boards"},
 		Usage:   ":board [verb]",
