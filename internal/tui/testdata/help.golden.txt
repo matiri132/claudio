@@ -26,7 +26,6 @@ claudio  ▸  :help
 │    :group add N     add cursor project to group (Tab completes)                                                                                            │
 │    :group rm N      remove cursor project from group                                                                                                       │
 │    :group delete N  delete user-group (with confirm)                                                                                                       │
-│    :starred         hide / show the ★ Starred panel                                                                                                        │
 │    :help            this help (same as ?)                                                                                                                  │
 │    :artifacts       files Claude wrote or edited in the session under the cursor                                                                           │
 │    :board [verb]    each project's open sessions and window layout, saved every few minutes (suspend, resume, save, forget [name])                         │
@@ -38,6 +37,7 @@ claudio  ▸  :help
 │  add|rm|main KEY    add or remove tickets of the session, or make one the main ticket                                                                      │
 │    :title <text>    set the session title (leading KEY-123 words become its tickets)                                                                       │
 │    :view            read the conversation of the session under the cursor (read-only)                                                                      │
+│    :activity [days] hide or show the activity panel; with a number, list that many days                                                                    │
 │    :q / :quit       exit claudio                                                                                                                           │
 │                                                                                                                                                            │
 │  KEYS                                                                                                                                                      │
@@ -45,9 +45,10 @@ claudio  ▸  :help
 │    esc / h          back / cancel                                                                                                                          │
 │    ↑↓ / jk          navigate                                                                                                                               │
 │    d                describe selected                                                                                                                      │
-│    s                star / unstar session (detail view)                                                                                                    │
-│    1..9             resume Nth starred session (any listing view)                                                                                          │
-│    Shift+1..9       unstar Nth starred session (US layout)                                                                                                 │
+│    Tab              move between the projects and the activity panel                                                                                       │
+│    s                star / unstar session (session list, activity panel)                                                                                   │
+│    1..9             resume the starred session with that number (home)                                                                                     │
+│    Shift+1..9       unstar the starred session with that number (US layout)                                                                                │
 │    c                create folder (in :move browser)                                                                                                       │
 │    r                refresh                                                                                                                                │
 │    :                command mode                                                                                                                           │

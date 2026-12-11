@@ -33,13 +33,13 @@ func (v *SessionsView) ContentView() string {
 	if banner := v.renderBanner(); banner != "" {
 		parts = append(parts, banner)
 	}
-	if starred := v.renderStarredBox(); starred != "" {
-		parts = append(parts, starred)
-	}
 	if panels := v.mainPanelLines(); len(panels) > 0 {
 		parts = append(parts, strings.Join(panels, "\n"))
 	}
 	parts = append(parts, header, body)
+	if panel := v.renderActivity(); panel != "" {
+		parts = append(parts, panel)
+	}
 	if toast := v.renderToast(); toast != "" {
 		parts = append(parts, toast)
 	}
@@ -49,7 +49,7 @@ func (v *SessionsView) ContentView() string {
 
 // FrameView renders an overlay body inside the chrome of the main view:
 // banner, a "claudio ▸ <title>" breadcrumb, the body, toast and status
-// bar. The starred panel is left out so the overlay gets the height.
+// bar. The activity panel is left out so the overlay gets the height.
 func (v *SessionsView) FrameView(title, body string) string {
 	var parts []string
 	if banner := v.renderBanner(); banner != "" {
@@ -326,11 +326,11 @@ func (v *SessionsView) renderStatusBar() string {
 		}
 	}
 	base := lipgloss.NewStyle().Faint(true).Render(text)
-	// When the user has hidden the starred panel but starred sessions
+	// When the user has hidden the activity panel but starred sessions
 	// still exist, surface the count as a small chip — the only reminder
-	// that ★-resume hotkeys won't fire until they `:starred` again.
-	if v.hideStarred && len(v.starredSessions) > 0 {
-		chip := starHotkeyStyle.Render(fmt.Sprintf("★: %d", len(v.starredSessions)))
+	// that ★-resume hotkeys won't fire until they `:activity` again.
+	if v.hideActivity && v.starredCount() > 0 {
+		chip := starHotkeyStyle.Render(fmt.Sprintf("★: %d", v.starredCount()))
 		base = chip + "  " + base
 	}
 	if v.refreshing {
@@ -396,9 +396,15 @@ func (v *SessionsView) HelpLine() string {
 	}
 	switch v.mode {
 	case modeGroups:
-		return renderHelp("[↵/l] open • [d] describe • [1-9] resume ★ • [⇧1-9] unstar • [r] refresh • [:] cmd • [↑↓/jk] nav")
+		if v.activityFocus {
+			return renderHelp("[↵/l] focus / resume • [d] describe • [s] star • [1-9] resume ★ • [tab/esc] projects • [:] cmd • [↑↓/jk] nav")
+		}
+		if v.activityRows() > 0 {
+			return renderHelp("[↵/l] open • [tab] activity • [d] describe • [1-9] resume ★ • [⇧1-9] unstar • [r] refresh • [:] cmd • [↑↓/jk] nav")
+		}
+		return renderHelp("[↵/l] open • [d] describe • [r] refresh • [:] cmd • [↑↓/jk] nav")
 	case modeDetail:
-		return renderHelp("[↵/l] resume • [d] describe • [s] star • [1-9 / ⇧1-9] ★ • [esc/h] back • [:] cmd")
+		return renderHelp("[↵/l] resume • [d] describe • [s] star • [esc/h] back • [:] cmd")
 	case modeDescribeGroup:
 		return renderHelp("[esc/h] back • [:] cmd")
 	case modeDescribeSession:
@@ -546,7 +552,6 @@ func (v *SessionsView) renderHelpCard() string {
 		labelLine("  :group add N", "add cursor project to group (Tab completes)"),
 		labelLine("  :group rm N", "remove cursor project from group"),
 		labelLine("  :group delete N", "delete user-group (with confirm)"),
-		labelLine("  :starred", "hide / show the ★ Starred panel"),
 	}
 	extraCmds, extraKeys := registeredHelpLines()
 	rows = append(rows, extraCmds...)
@@ -558,9 +563,10 @@ func (v *SessionsView) renderHelpCard() string {
 		labelLine("  esc / h", "back / cancel"),
 		labelLine("  ↑↓ / jk", "navigate"),
 		labelLine("  d", "describe selected"),
-		labelLine("  s", "star / unstar session (detail view)"),
-		labelLine("  1..9", "resume Nth starred session (any listing view)"),
-		labelLine("  Shift+1..9", "unstar Nth starred session (US layout)"),
+		labelLine("  Tab", "move between the projects and the activity panel"),
+		labelLine("  s", "star / unstar session (session list, activity panel)"),
+		labelLine("  1..9", "resume the starred session with that number (home)"),
+		labelLine("  Shift+1..9", "unstar the starred session with that number (US layout)"),
 		labelLine("  c", "create folder (in :move browser)"),
 		labelLine("  r", "refresh"),
 		labelLine("  :", "command mode"),

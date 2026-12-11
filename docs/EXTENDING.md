@@ -61,6 +61,25 @@ must leave a session untouched when it has nothing to add.
   plain text because the table measures cells without understanding ANSI.
 - `displayTitle` is the title used everywhere: `CustomTitle`, else `Title`.
 
+## Boards in the activity panel — `RegisterBoards`
+
+```go
+func init() {
+    RegisterBoards(
+        func() ([]activity.Board, error) { /* every saved board */ },
+        func(a *App, b activity.Board) tea.Cmd { /* open the board */ },
+    )
+}
+```
+
+The activity panel of the home screen lists the boards saved within its
+window of days, as a card under each project in `Board.Projects`, with
+`State` and `Note` on it. The list function runs on every refresh and
+whenever a feature returns `PanelsChangedMsg{}`, so it reads state kept in
+memory; return every board and let the panel filter by `SavedAt`. Enter on
+a board card calls the open function. The boards feature
+(`feat_boards.go`) is the one registration today.
+
 ## Reading transcripts — `internal/transcript`
 
 `transcript.Scan(path, fn)` is the tolerant JSONL reader for everything

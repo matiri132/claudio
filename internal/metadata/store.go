@@ -65,11 +65,11 @@ func (e RoadmapEntry) IsEmpty() bool {
 }
 
 // UIPrefs is small, scalar UI state that the user expects to survive a
-// restart. Today it carries only the starred-panel hide bit; the file
+// restart. Today it carries only the activity-panel hide bit; the file
 // stays a flat namespace under `[ui]` so future toggles can land here
 // without schema churn.
 type UIPrefs struct {
-	HideStarred bool `toml:"hide_starred,omitempty"`
+	HideActivity bool `toml:"hide_activity,omitempty"`
 }
 
 // Store is the in-memory view of ~/.config/claudio/projects.toml.
@@ -512,24 +512,16 @@ func (s *Store) AdjustRoadmapUpvotes(id string, delta int) error {
 
 // ----- UI prefs -----
 
-// HideStarred reports whether the user has hidden the "★ Starred" panel
-// via the `:starred` command. Persisted across restarts.
-func (s *Store) HideStarred() bool {
-	return s.ui.HideStarred
+// HideActivity reports whether the user has hidden the activity panel of
+// the home screen with `:activity`. Persisted across restarts.
+func (s *Store) HideActivity() bool {
+	return s.ui.HideActivity
 }
 
-// SetHideStarred persists the panel-visibility bit. Use the toggle form
-// (ToggleStarredVisible) from the TUI to keep semantics symmetric with
-// ToggleStar.
-func (s *Store) SetHideStarred(v bool) error {
-	s.ui.HideStarred = v
-	return s.Save()
-}
-
-// ToggleStarredVisible flips the hide-starred-panel bit and persists.
-func (s *Store) ToggleStarredVisible() (hidden bool, err error) {
-	s.ui.HideStarred = !s.ui.HideStarred
-	return s.ui.HideStarred, s.Save()
+// ToggleActivityVisible flips the hide-activity-panel bit and persists.
+func (s *Store) ToggleActivityVisible() (hidden bool, err error) {
+	s.ui.HideActivity = !s.ui.HideActivity
+	return s.ui.HideActivity, s.Save()
 }
 
 // StarredIDs returns the UUIDs of all starred sessions, in stable
