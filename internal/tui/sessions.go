@@ -214,7 +214,7 @@ type SessionsView struct {
 	moveBrowserDir         string
 	moveEntries            []moveEntry
 	moveCreateMode         bool
-	moveCreateBuf          string
+	moveCreate             textinput.Model // folder name typed in the :move browser
 	cursorMoveName         string
 	moveRowItems           []moveRowItem
 	starredSessions        []domain.SessionSummary // populated each refresh, sorted by LastActivity desc
@@ -342,7 +342,7 @@ func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		case "c":
 			if v.mode == modeMove {
 				v.moveCreateMode = true
-				v.moveCreateBuf = ""
+				v.moveCreate = lineField()
 				return v, nil
 			}
 		case "?":

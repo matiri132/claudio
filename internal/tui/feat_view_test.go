@@ -44,8 +44,8 @@ func TestViewSearch(t *testing.T) {
 	}
 	// While typing, ":" and "q" are text, not commands.
 	press(app, ":", "q")
-	if app.commandMode || app.Overlay() == nil || o.query != ":q" {
-		t.Fatalf("keys leaked out of the search input: query=%q", o.query)
+	if app.commandMode || app.Overlay() == nil || o.input.Value() != ":q" {
+		t.Fatalf("keys leaked out of the search input: query=%q", o.input.Value())
 	}
 	press(app, "backspace", "backspace")
 	for _, r := range "README" {

@@ -1,10 +1,13 @@
 ### Fixed
 
-- `:new` takes pasted text, accented letters and `ñ`, and a `:` no longer
-  opens the command line while typing. The arrows, Home/End and word
-  deletion work in every field.
-- A long project name scrolls to keep the cursor on screen instead of
-  running past the edge.
+- Every text field takes pasted text, accented letters and `ñ`: the `:`
+  command line, the `:new` prompts, the new-folder name in the `:move`
+  browser and the `/` search of `:view`. The arrows, Home/End and word
+  deletion work in all of them.
+- A long line scrolls to keep the cursor on screen instead of running past
+  the edge of the terminal.
+- A `:` typed in a `:new` prompt or a folder name stays in the text instead
+  of opening the command line.
 
 ### Changed
 

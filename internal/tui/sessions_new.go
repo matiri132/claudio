@@ -82,7 +82,7 @@ func (v *SessionsView) RequestNew() error {
 		base = pathutil.Home()
 	}
 	v.newBase = clampToHome(base)
-	v.newName = newNameField()
+	v.newName = lineField()
 	v.newText = newTextField()
 	v.newAskingType = false
 	v.newAskingLocation = false

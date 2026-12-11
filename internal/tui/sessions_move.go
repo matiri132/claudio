@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/matiri132/claudio/internal/tui/table"
 
@@ -163,7 +164,7 @@ func (v *SessionsView) exitMove() {
 	v.moveBrowserDir = ""
 	v.moveEntries = nil
 	v.moveCreateMode = false
-	v.moveCreateBuf = ""
+	v.moveCreate.Reset()
 	v.cursorMoveName = ""
 }
 
@@ -171,33 +172,31 @@ func (v *SessionsView) handleMoveCreateKey(k tea.KeyMsg) tea.Cmd {
 	switch k.String() {
 	case "esc":
 		v.moveCreateMode = false
-		v.moveCreateBuf = ""
+		v.moveCreate.Reset()
 		return nil
 	case "enter":
 		return v.commitMoveCreate()
 	case "backspace":
-		if v.moveCreateBuf == "" {
+		if v.moveCreate.Value() == "" {
 			v.moveCreateMode = false
 			return nil
 		}
-		v.moveCreateBuf = v.moveCreateBuf[:len(v.moveCreateBuf)-1]
-		return nil
-	case "space":
-		v.moveCreateBuf += " "
-		return nil
-	default:
-		s := k.String()
-		if len(s) == 1 && s[0] >= 0x20 && s[0] < 0x7f {
-			v.moveCreateBuf += s
-		}
-		return nil
 	}
+	fitLine(&v.moveCreate, v.width-lipgloss.Width(moveCreateLabel()))
+	var cmd tea.Cmd
+	v.moveCreate, cmd = v.moveCreate.Update(k)
+	return cmd
+}
+
+// moveCreateLabel is the footer label of the new-folder field.
+func moveCreateLabel() string {
+	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render("new folder: ")
 }
 
 func (v *SessionsView) commitMoveCreate() tea.Cmd {
-	name := strings.TrimSpace(v.moveCreateBuf)
+	name := strings.TrimSpace(v.moveCreate.Value())
 	v.moveCreateMode = false
-	v.moveCreateBuf = ""
+	v.moveCreate.Reset()
 	if name == "" {
 		v.Warn("folder name is empty")
 		return nil

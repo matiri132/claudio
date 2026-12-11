@@ -8,7 +8,6 @@ import (
 	"github.com/charmbracelet/bubbles/cursor"
 	"github.com/charmbracelet/bubbles/key"
 	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/matiri132/claudio/internal/launch"
@@ -25,14 +24,6 @@ import (
 // room for it; past that the text scrolls with the cursor.
 const newTextMaxRows = 8
 
-func newNameField() textinput.Model {
-	ti := textinput.New()
-	ti.Prompt = ""
-	ti.Cursor.SetMode(cursor.CursorStatic)
-	ti.Focus()
-	return ti
-}
-
 func newTextField() textarea.Model {
 	ta := textarea.New()
 	ta.Prompt = ""
@@ -48,9 +39,13 @@ func newTextField() textarea.Model {
 	return ta
 }
 
-// typingText reports whether a :new step is taking free text, so keys such
-// as ':' belong to the text and not to claudio.
+// typingText reports whether a field of the list is taking text (a :new
+// step or a new folder in the :move browser), so keys such as ':' belong to
+// the text and not to claudio.
 func (v *SessionsView) typingText() bool {
+	if v.mode == modeMove && v.moveCreateMode {
+		return true
+	}
 	if v.mode != modeNew {
 		return false
 	}
@@ -62,12 +57,11 @@ func (v *SessionsView) typingText() bool {
 func (v *SessionsView) layoutNewFields() {
 	if v.width > 0 {
 		label, help := v.newNamePrompt()
-		w := v.width - lipgloss.Width(label) - lipgloss.Width(help) - 1
+		w := v.width - lipgloss.Width(label) - lipgloss.Width(help)
 		if w < 10 {
-			w = v.width - lipgloss.Width(label) - 1 // help line dropped, see HelpLine
+			w = v.width - lipgloss.Width(label) // help dropped, see HelpLine
 		}
-		v.newName.Width = maxInt(w, 1)
-		v.newName.SetCursor(v.newName.Position()) // recompute the visible window
+		fitLine(&v.newName, w)
 	}
 	v.newText.SetWidth(v.cardWidth() - 4) // card padding
 	_, h := v.FrameBodySize()

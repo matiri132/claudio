@@ -340,9 +340,7 @@ func (v *SessionsView) renderStatusBar() string {
 
 func (v *SessionsView) HelpLine() string {
 	if v.mode == modeMove && v.moveCreateMode {
-		cursor := lipgloss.NewStyle().Reverse(true).Render(" ")
-		prompt := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render("new folder: ")
-		return prompt + v.moveCreateBuf + cursor
+		return moveCreateLabel() + v.moveCreate.View()
 	}
 	if v.mode == modeNew {
 		// Step 0: ambiguous `:new` — pick session-in-this-project vs

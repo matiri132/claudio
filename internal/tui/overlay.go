@@ -56,8 +56,7 @@ func (a *App) updateOverlay(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case k.String() == "ctrl+c":
 			return a, tea.Quit
 		case k.String() == ":" && !a.overlayCapturesText():
-			a.commandMode = true
-			a.commandBuf = ""
+			a.openCommand()
 			return a, nil
 		}
 		next, cmd := a.overlay.Update(msg)

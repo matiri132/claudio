@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/matiri132/claudio/internal/conversation"
 	"github.com/matiri132/claudio/internal/domain"
@@ -33,10 +35,11 @@ type viewOverlay struct {
 	atEnd        bool // stick to the end until the user scrolls up
 	bodyRows     int  // rows available for text at the last render
 
-	searching bool   // typing a query
-	query     string // being typed, or the active one
-	matches   []int  // line indexes
-	match     int    // index into matches, -1 when none selected
+	searching bool            // typing a query
+	input     textinput.Model // the query being typed
+	query     string          // the active query
+	matches   []int           // line indexes
+	match     int             // index into matches, -1 when none selected
 }
 
 func newViewOverlay(s domain.SessionSummary) *viewOverlay {
@@ -56,6 +59,9 @@ func (o *viewOverlay) Init() tea.Cmd {
 }
 
 func (o *viewOverlay) CapturingText() bool { return o.searching }
+
+// reasoningCollapsed ends the status line while reasoning is hidden.
+const reasoningCollapsed = "  •  reasoning collapsed"
 
 // gutter is the two columns left of the text that mark the current match.
 const viewGutter = 2
@@ -159,7 +165,7 @@ func (o *viewOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 			o.loaded = false
 			return o, o.Init()
 		case "/":
-			o.searching, o.query = true, ""
+			o.searching, o.input = true, lineField()
 		case "n":
 			if len(o.matches) > 0 {
 				o.match = (o.match + 1) % len(o.matches)
@@ -179,22 +185,19 @@ func (o *viewOverlay) updateSearchInput(k tea.KeyMsg) Overlay {
 	switch k.Type {
 	case tea.KeyEsc:
 		o.searching, o.query, o.matches, o.match = false, "", nil, -1
+		return o
 	case tea.KeyEnter:
 		o.searching = false
-		o.query = strings.TrimSpace(o.query)
+		o.query = strings.TrimSpace(o.input.Value())
 		o.runSearch()
+		return o
 	case tea.KeyBackspace:
-		if o.query == "" {
+		if o.input.Value() == "" {
 			o.searching = false
-		} else {
-			r := []rune(o.query)
-			o.query = string(r[:len(r)-1])
+			return o
 		}
-	case tea.KeySpace:
-		o.query += " "
-	case tea.KeyRunes:
-		o.query += string(k.Runes)
 	}
+	o.input, _ = o.input.Update(k)
 	return o
 }
 
@@ -222,14 +225,20 @@ func (o *viewOverlay) View(width, height int) string {
 	status := fmt.Sprintf("  lines %d–%d of %d", o.top+1, end, len(o.lines))
 	switch {
 	case o.searching:
-		status += "  •  search: " + o.query + "▏"
+		status += "  •  search: "
+		room := width - lipgloss.Width(status)
+		if !o.showThinking {
+			room -= lipgloss.Width(reasoningCollapsed)
+		}
+		fitLine(&o.input, room)
+		status += o.input.View()
 	case o.query != "" && len(o.matches) == 0:
 		status += fmt.Sprintf("  •  no match for %q", o.query)
 	case o.query != "":
 		status += fmt.Sprintf("  •  match %d of %d for %q", o.match+1, len(o.matches), o.query)
 	}
 	if !o.showThinking {
-		status += "  •  reasoning collapsed"
+		status += reasoningCollapsed
 	}
 
 	current := -1
