@@ -836,14 +836,31 @@ func loadSessionsCmd(owner map[string]string) tea.Cmd {
 	}
 }
 
+// markLive flags the sessions a running claude works on. A process that
+// names its session marks exactly that one, or none while its transcript is
+// not on disk yet. Only a process that cannot name it falls back to a guess:
+// the most recently active session in its cwd that no process claimed. The
+// guess alone marked the wrong session whenever the open one was older than
+// a closed one in the same folder, as with a session just resumed.
 func markLive(sessions []domain.SessionSummary, live []procs.LiveProcess) {
+	idxByID := map[string][]int{}
+	for i, s := range sessions {
+		idxByID[s.ID] = append(idxByID[s.ID], i)
+	}
 	pidsByCwd := map[string][]int{}
 	for _, p := range live {
-		pidsByCwd[p.Cwd] = append(pidsByCwd[p.Cwd], p.PID)
+		if p.SessionID == "" {
+			pidsByCwd[p.Cwd] = append(pidsByCwd[p.Cwd], p.PID)
+			continue
+		}
+		for _, i := range idxByID[p.SessionID] {
+			sessions[i].Live = true
+			sessions[i].LivePID = p.PID
+		}
 	}
 	idxByCwd := map[string][]int{}
 	for i, s := range sessions {
-		if s.Cwd != "" {
+		if s.Cwd != "" && !s.Live {
 			idxByCwd[s.Cwd] = append(idxByCwd[s.Cwd], i)
 		}
 	}
