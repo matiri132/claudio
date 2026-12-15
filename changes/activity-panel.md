@@ -16,9 +16,14 @@
   the choice is kept across restarts.
 - In the panel, the arrows and `hjkl` move to the nearest card in that
   direction, as the cards sit on screen.
-- `[activity] days` in `config.toml` sets how many days back the panel
-  looks (`0`: open and starred sessions only). `:activity <days>` changes
-  it until claudio exits, and `:activity` hides or shows the panel.
+- `[activity]` in `config.toml` sets what the panel lists, with times like
+  `12h`, `3d` or `1w` counted from a session's last message:
+  `closed_idle` (closed sessions, `"3d"` by default; `"0"`: none),
+  `open_idle` (open sessions with no message for that long leave; `"0"`,
+  the default, keeps them all), `show_closed` and `show_starred` (`false`
+  hides the closed sessions, or the starred ones that are neither open nor
+  recent). `:activity <time>` changes `closed_idle` until claudio exits,
+  and `:activity` hides or shows the panel.
 
 ### Changed
 

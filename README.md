@@ -43,15 +43,15 @@ way to resume any of them in a fresh terminal.
 - **Live session list** — every transcript under `~/.claude/projects/`, grouped
   by working directory, sortable, with token totals and last-activity age.
 - **Activity panel** — below the project list, the home screen shows what
-  is going on: the sessions that are open, starred or used in the last
-  three days, as cards grouped by project, each with its main ticket, its
+  is going on: the sessions that are open, starred or closed in the last
+  three days (configurable), as cards grouped by project, each with its main ticket, its
   status and for how long (`! needs you 40s`, `◐ working 3m`), its title,
-  its context use and its last activity. Boards saved in that time appear
-  framed on the right of their project's cards; `B` minimizes them all to
-  squares in their project's colour. Tab moves the focus to the panel; Enter on a card
-  focuses the window of an open session or resumes a closed one. Starred
-  sessions are always listed, and the first nine carry the number key that
-  resumes them.
+  its context use and its last activity. Boards appear framed on the
+  right of their project's cards; `B` minimizes them all to squares in
+  their project's colour. Tab moves the focus to the panel; Enter on a
+  card focuses the window of an open session or resumes a closed one.
+  Starred sessions are listed whatever their age, and the first nine
+  carry the number key that resumes them.
 - **Live detection** — sessions that are actively being written by a running
   `claude` process are flagged via `/proc/<pid>/comm` + `/proc/<pid>/cwd`.
   Resume / delete / move are refused on live transcripts to avoid corrupting
@@ -221,7 +221,7 @@ verbatim.
 | `:rename <name>` | Cosmetic rename of the cursor's project group |
 | `:rename ""` | Clear the override and revert to the auto-detected name |
 | `:activity`, `:act` | Hide or show the activity panel of the home screen |
-| `:activity <days>` | List the sessions used in that many days until claudio exits (`0`: open and starred only) |
+| `:activity <time>` | Until claudio exits, list the closed sessions used in that time (`12h`, `3d`, `1w`; a number is days; `0`: none) |
 | `:artifacts`, `:art` | Files Claude wrote or edited in the cursor's session (also `a`) |
 | `:view`, `:v` | Read the conversation of the cursor's session (also `v`) |
 | `:cmd` | Saved commands for the cursor's project; Enter runs one, `e` edits the file |
@@ -314,14 +314,21 @@ enabled = false
 # command = ["/usr/bin/my-notifier", "--flag"]   # title and body are appended
 ```
 
-The activity panel lists the open and starred sessions and those used in
-the last `days` days (3 by default; `0` leaves only the open and starred
-ones). `:activity <days>` changes it until claudio exits:
+The activity panel lists the open sessions, the starred ones and the
+closed ones used recently. Times count from a session's last message and
+read like `90m`, `12h`, `3d`, `1w` or `1d12h`; a bare number is days.
+`:activity <time>` changes `closed_idle` until claudio exits:
 
 ```toml
 [activity]
-days = 7
+closed_idle = "3d"     # closed sessions stay this long; "0": none (default "3d")
+open_idle = "7d"       # open sessions with no message for this long leave; "0": never (default)
+show_closed = true     # false: no closed sessions, whatever closed_idle says
+show_starred = true    # false: starred sessions only when open or recent
 ```
+
+Open boards are always shown; a suspended or closed board stays while its
+last save is within `closed_idle`.
 
 Run `claudio init` to generate it with sensible defaults. The terminal autodetect
 walks `$CLAUDIO_TERMINAL → $TERM_PROGRAM → $PATH probe` in priority order.

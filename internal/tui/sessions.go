@@ -214,38 +214,42 @@ type SessionsView struct {
 	cursorMoveName         string
 	moveRowItems           []moveRowItem
 	// activity panel (sessions_activity.go)
-	activityProjects   []activity.Project // what the panel shows, rebuilt each refresh
-	activityItemsCache []activityItem     // its cards in display order
-	activityBoards     []activity.Board   // boards from the last load
-	activityDays       int                // window of days; [activity] days, or :activity N
-	activityFocus      bool               // the panel, not the project list, has the focus
-	activitySel        string             // key of the selected card, kept across refreshes
-	activityIdx        int                // index of the selected card
-	activityOffset     int                // first content line on screen
-	hideActivity       bool               // mirrors meta.HideActivity(); toggle via :activity
-	boardsErr          string             // last error reading the boards, already shown
-	displayRows        []displayRow
-	expandedGroups     map[string]bool
-	helpReturnTo       viewMode
-	lastBuiltMode      viewMode
-	tableInitialized   bool
-	cursorGroupPath    string
-	cursorUserGroup    string
-	cursorSessionID    string
-	cursorTrashID      string
-	width              int
-	height             int
-	currentToast       *toast
-	refreshing         bool
-	spinnerFrame       int
+	activityProjects    []activity.Project // what the panel shows, rebuilt each refresh
+	activityItemsCache  []activityItem     // its cards in display order
+	activityBoards      []activity.Board   // boards from the last load
+	activityClosed      time.Duration      // closed sessions within this; [activity] closed_idle, or :activity <span>
+	activityOpenIdle    time.Duration      // open sessions idle longer leave; [activity] open_idle
+	activityHideStarred bool               // [activity] show_starred = false
+	activityFocus       bool               // the panel, not the project list, has the focus
+	activitySel         string             // key of the selected card, kept across refreshes
+	activityIdx         int                // index of the selected card
+	activityOffset      int                // first content line on screen
+	hideActivity        bool               // mirrors meta.HideActivity(); toggle via :activity
+	boardsErr           string             // last error reading the boards, already shown
+	displayRows         []displayRow
+	expandedGroups      map[string]bool
+	helpReturnTo        viewMode
+	lastBuiltMode       viewMode
+	tableInitialized    bool
+	cursorGroupPath     string
+	cursorUserGroup     string
+	cursorSessionID     string
+	cursorTrashID       string
+	width               int
+	height              int
+	currentToast        *toast
+	refreshing          bool
+	spinnerFrame        int
 }
 
 func NewSessionsView(cfg config.Config, meta *metadata.Store) *SessionsView {
 	v := &SessionsView{
-		cfg:            cfg,
-		meta:           meta,
-		expandedGroups: map[string]bool{},
-		activityDays:   cfg.Activity.Days,
+		cfg:                 cfg,
+		meta:                meta,
+		expandedGroups:      map[string]bool{},
+		activityClosed:      cfg.Activity.ClosedFor(),
+		activityOpenIdle:    cfg.Activity.OpenIdleAfter(),
+		activityHideStarred: !cfg.Activity.StarredShown(),
 	}
 	if meta != nil {
 		v.hideActivity = meta.HideActivity()

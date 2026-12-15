@@ -23,7 +23,7 @@ claudio  ▸  :sessions
 │                                                                                                                                                              │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ Activity  open · starred · last 3 days                                                                  1 needs you · 1 working · 1 done · 3 open · 2 boards │
+│ Activity  open · starred · closed < 3d                                                                  1 needs you · 1 working · 1 done · 3 open · 2 boards │
 │ ■ acme-api  4 · /home/u/acme-api ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │
 │ ▶  ACME-118 +1  ◐ working 3m                     ▌  ACME-130  ! needs you 40s                     ▌ no ticket ○ closed                                 ▦     │
 │ ▶ nightly ETL retries                  62% · 1m  ▌ rotate TLS certificates              18% · 2m  ▌ explore flaky tests                        1d    ws 3·5  │

@@ -37,7 +37,7 @@ claudio  ▸  :help
 │  add|rm|main KEY    add or remove tickets of the session, or make one the main ticket                                                                      │
 │    :title <text>    set the session title (leading KEY-123 words become its tickets)                                                                       │
 │    :view            read the conversation of the session under the cursor (read-only)                                                                      │
-│    :activity [days] hide or show the activity panel; with a number, list that many days                                                                    │
+│    :activity [time] hide or show the activity panel; with a time (12h, 3d), how long closed sessions stay                                                  │
 │    :q / :quit       exit claudio                                                                                                                           │
 │                                                                                                                                                            │
 │  KEYS                                                                                                                                                      │

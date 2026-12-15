@@ -47,6 +47,11 @@ func activitySessions() []domain.SessionSummary {
 // the given terminal size and without colours.
 func newActivityApp(t *testing.T, width, height int, boards ...activity.Board) *App {
 	t.Helper()
+	return newActivityAppWith(t, config.Default(), width, height, boards...)
+}
+
+func newActivityAppWith(t *testing.T, cfg config.Config, width, height int, boards ...activity.Board) *App {
+	t.Helper()
 	home := testkit.Home(t)
 	prevNow := timeNow
 	timeNow = func() time.Time { return activityNow }
@@ -72,7 +77,7 @@ func newActivityApp(t *testing.T, width, height int, boards ...activity.Board) *
 	if err := meta.ToggleStar("g1"); err != nil {
 		t.Fatal(err)
 	}
-	app := New(config.Default(), meta)
+	app := New(cfg, meta)
 	send(app, tea.WindowSizeMsg{Width: width, Height: height})
 	groups := domain.BuildGroups(activitySessions(), home, nil)
 	send(app, sessionsLoadedMsg{groups: groups, boards: boards})
@@ -373,6 +378,32 @@ func TestActivityBoardsStackVertically(t *testing.T) {
 	press(app, "j", "j") // past initech-web, globex-infra has no board
 	if s := v.CursorSession(); s == nil || s.ID != "g1" {
 		t.Fatalf("j from the last board = %v, want g1", s)
+	}
+}
+
+// [activity] in config.toml: open sessions idle past open_idle leave the
+// panel, show_starred = false drops the old starred one, and :activity 12h
+// narrows the closed ones until exit.
+func TestActivityConfig(t *testing.T) {
+	no := false
+	cfg := config.Default()
+	cfg.Activity = config.ActivityConfig{ClosedIdle: "2d", OpenIdle: "90s", ShowStarred: &no}
+	app := newActivityAppWith(t, cfg, 160, 45)
+	// a1 last wrote 1m ago and stays; a2 and w1 are 2m idle; a3 closed 26h
+	// ago is within 2d; g1 is starred but 30d old.
+	if got := strings.Join(cardTitles(app), " "); got != "a1 a3" {
+		t.Fatalf("cards = %q, want a1 a3", got)
+	}
+	if title := ansi.Strip(app.View()); !strings.Contains(title, "open (idle < 1m30s) · closed < 2d") {
+		t.Errorf("title does not say what the panel lists:\n%s", title)
+	}
+	typeCommand(app, "activity 12h")
+	if got := strings.Join(cardTitles(app), " "); got != "a1" {
+		t.Fatalf(":activity 12h cards = %q, want a1", got)
+	}
+	typeCommand(app, "activity 3 days")
+	if !strings.Contains(app.View(), ":activity <time: 12h, 3d, 1w") {
+		t.Errorf("a bad time gives no usage:\n%s", app.View())
 	}
 }
 

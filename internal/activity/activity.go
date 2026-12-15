@@ -60,10 +60,40 @@ type Project struct {
 
 // Options are the inputs besides the loaded projects.
 type Options struct {
-	Now     time.Time
-	Days    int             // sessions used within this many days; 0 or less: none by age
-	Starred map[string]bool // starred session ids
-	Boards  []Board
+	Now time.Time
+	// ClosedFor keeps a closed session this long after its last message,
+	// and a board that is not open this long after its last save; 0 lists
+	// none of them.
+	ClosedFor time.Duration
+	// OpenIdle drops an open session after this long without a message;
+	// 0 keeps them all.
+	OpenIdle time.Duration
+	// HideStarred stops listing starred sessions for being starred: they
+	// show only when open or recent, like any other.
+	HideStarred bool
+	Starred     map[string]bool // starred session ids
+	Boards      []Board
+}
+
+// shows reports whether the panel lists a session.
+func (o Options) shows(s domain.SessionSummary, starred bool) bool {
+	if starred && !o.HideStarred {
+		return true
+	}
+	idle := o.Now.Sub(s.LastActivity)
+	if Open(s) {
+		return o.OpenIdle <= 0 || idle <= o.OpenIdle
+	}
+	return o.ClosedFor > 0 && idle <= o.ClosedFor
+}
+
+// showsBoard reports whether the panel lists a board: an open one always,
+// another while its last save is within ClosedFor.
+func (o Options) showsBoard(b Board) bool {
+	if b.State == "open" {
+		return true
+	}
+	return o.ClosedFor > 0 && o.Now.Sub(b.SavedAt) <= o.ClosedFor
 }
 
 // Open reports whether a session has a running claude.
@@ -74,15 +104,9 @@ func Open(s domain.SessionSummary) bool {
 // Build returns the projects of the panel, in display order: projects with
 // an open session first, then by latest activity. Within a project, open
 // sessions come first, then by latest activity; boards follow, newest
-// first. Starred sessions are always shown; the first MaxStars in display
-// order get a number key.
+// first. Starred sessions are shown whatever their age unless HideStarred;
+// the first MaxStars starred in display order get a number key.
 func Build(groups []domain.Group, o Options) []Project {
-	cutoff := time.Time{}
-	if o.Days > 0 {
-		cutoff = o.Now.Add(-time.Duration(o.Days) * 24 * time.Hour)
-	}
-	recent := func(t time.Time) bool { return !cutoff.IsZero() && !t.Before(cutoff) }
-
 	var out []Project
 	index := map[string]int{}
 	for gi := range groups {
@@ -91,7 +115,7 @@ func Build(groups []domain.Group, o Options) []Project {
 		for si := range g.Sessions {
 			s := &g.Sessions[si]
 			starred := o.Starred[s.ID]
-			if !Open(*s) && !starred && !recent(s.LastActivity) {
+			if !o.shows(*s, starred) {
 				continue
 			}
 			p.Entries = append(p.Entries, Entry{Session: s, Starred: starred})
@@ -120,7 +144,7 @@ func Build(groups []domain.Group, o Options) []Project {
 	sort.SliceStable(boards, func(i, j int) bool { return boards[i].SavedAt.After(boards[j].SavedAt) })
 	for bi := range boards {
 		b := &boards[bi]
-		if !recent(b.SavedAt) {
+		if !o.showsBoard(*b) {
 			continue
 		}
 		seen := map[string]bool{}

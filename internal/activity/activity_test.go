@@ -49,7 +49,7 @@ func TestBuildKeepsOpenStarredAndRecent(t *testing.T) {
 	starred := session("starred", 40*day)
 	groups := []domain.Group{{Path: "/w/acme", Sessions: []domain.SessionSummary{old, recent, live, starred}}}
 
-	got := Build(groups, Options{Now: now, Days: 3, Starred: map[string]bool{"starred": true}})
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, Starred: map[string]bool{"starred": true}})
 	if len(got) != 1 {
 		t.Fatalf("projects = %d, want 1", len(got))
 	}
@@ -61,14 +61,14 @@ func TestBuildKeepsOpenStarredAndRecent(t *testing.T) {
 	}
 }
 
-func TestBuildZeroDaysShowsOnlyOpenAndStarred(t *testing.T) {
+func TestBuildWithoutClosedShowsOnlyOpenAndStarred(t *testing.T) {
 	recent := session("recent", time.Hour)
 	working := session("working", 5*day)
 	working.Live = true
 	working.Status = domain.StatusWorking
 	groups := []domain.Group{{Path: "/w/acme", Sessions: []domain.SessionSummary{recent, working}}}
 
-	got := Build(groups, Options{Now: now, Days: 0})
+	got := Build(groups, Options{Now: now})
 	if len(got) != 1 || !equal(ids(got[0]), []string{"working"}) {
 		t.Fatalf("got %+v, want only the working session", got)
 	}
@@ -79,7 +79,7 @@ func TestBuildDropsProjectsWithNothingToShow(t *testing.T) {
 		{Path: "/w/quiet", Sessions: []domain.SessionSummary{session("q", 9*day)}},
 		{Path: "/w/busy", Sessions: []domain.SessionSummary{session("b", time.Hour)}},
 	}
-	got := Build(groups, Options{Now: now, Days: 3})
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day})
 	if len(got) != 1 || got[0].Path != "/w/busy" {
 		t.Fatalf("got %+v, want only /w/busy", got)
 	}
@@ -92,7 +92,7 @@ func TestBuildPutsProjectsWithOpenSessionsFirst(t *testing.T) {
 		{Path: "/w/newer", Sessions: []domain.SessionSummary{session("n", time.Minute)}},
 		{Path: "/w/open", Sessions: []domain.SessionSummary{open}},
 	}
-	got := Build(groups, Options{Now: now, Days: 3})
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day})
 	if len(got) != 2 || got[0].Path != "/w/open" || got[1].Path != "/w/newer" {
 		t.Fatalf("order = %v, want /w/open then /w/newer", []string{got[0].Path, got[1].Path})
 	}
@@ -107,7 +107,7 @@ func TestBuildStarNumbersFollowDisplayOrder(t *testing.T) {
 		starred[id] = true
 	}
 	groups := []domain.Group{{Path: "/w/acme", Sessions: ss}}
-	got := Build(groups, Options{Now: now, Days: 3, Starred: starred})
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, Starred: starred})
 	for i, e := range got[0].Entries {
 		want := i + 1
 		if want > MaxStars {
@@ -125,7 +125,7 @@ func TestBuildPlacesRecentBoardsUnderEachProject(t *testing.T) {
 		{Name: "sprint-42", Projects: []string{"/w/acme", "/w/globex", "/w/acme"}, Sessions: 3, SavedAt: ago(2 * time.Hour)},
 		{Name: "stale", Projects: []string{"/w/acme"}, SavedAt: ago(20 * day)},
 	}
-	got := Build(groups, Options{Now: now, Days: 3, Boards: boards})
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, Boards: boards})
 	if len(got) != 2 {
 		t.Fatalf("projects = %d, want 2", len(got))
 	}
@@ -154,9 +154,61 @@ func TestCount(t *testing.T) {
 		mk("w", domain.StatusWaiting), mk("k", domain.StatusWorking), mk("d", domain.StatusDone),
 		mk("i", ""), session("closed", time.Hour),
 	}}}
-	c := Count(Build(groups, Options{Now: now, Days: 3}))
+	c := Count(Build(groups, Options{Now: now, ClosedFor: 3 * day}))
 	want := Counts{Waiting: 1, Working: 1, Done: 1, Open: 4, Sessions: 5}
 	if c != want {
 		t.Fatalf("counts = %+v, want %+v", c, want)
+	}
+}
+
+// An open session idle longer than OpenIdle leaves the panel, unless it
+// is starred; 0 keeps every open session.
+func TestBuildDropsIdleOpenSessions(t *testing.T) {
+	busy := session("busy", time.Hour)
+	busy.Live = true
+	idle := session("idle", 12*day)
+	idle.Live, idle.Status = true, domain.StatusDone
+	keep := session("keep", 12*day)
+	keep.Live = true
+	groups := []domain.Group{{Path: "/w/acme", Sessions: []domain.SessionSummary{busy, idle, keep}}}
+	starred := map[string]bool{"keep": true}
+
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, OpenIdle: 7 * day, Starred: starred})
+	if want := []string{"busy", "keep"}; len(got) != 1 || !equal(ids(got[0]), want) {
+		t.Fatalf("open idle 7d: got %v, want %v", got, want)
+	}
+	got = Build(groups, Options{Now: now, ClosedFor: 3 * day, Starred: starred})
+	if want := []string{"busy", "idle", "keep"}; len(got) != 1 || !equal(ids(got[0]), want) {
+		t.Fatalf("no open idle limit: got %v, want %v", got, want)
+	}
+}
+
+// HideStarred lists starred sessions only when open or recent, and the
+// number keys go to those.
+func TestBuildHideStarred(t *testing.T) {
+	old := session("old", 30*day)
+	fresh := session("fresh", time.Hour)
+	groups := []domain.Group{{Path: "/w/acme", Sessions: []domain.SessionSummary{old, fresh}}}
+	starred := map[string]bool{"old": true, "fresh": true}
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, HideStarred: true, Starred: starred})
+	if len(got) != 1 || !equal(ids(got[0]), []string{"fresh"}) || got[0].Entries[0].Star != 1 {
+		t.Fatalf("got %+v, want only fresh, with key 1", got)
+	}
+}
+
+// Open boards always show; the others follow ClosedFor.
+func TestBuildBoardsByState(t *testing.T) {
+	groups := []domain.Group{{Path: "/w/acme", Sessions: []domain.SessionSummary{session("a", time.Hour)}}}
+	boards := []Board{
+		{Name: "open", Projects: []string{"/w/acme"}, State: "open", SavedAt: ago(20 * day)},
+		{Name: "suspended", Projects: []string{"/w/acme"}, State: "suspended", SavedAt: ago(5 * day)},
+	}
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, Boards: boards})
+	if want := []string{"a", "board:open"}; !equal(ids(got[0]), want) {
+		t.Fatalf("3d: %v, want %v", ids(got[0]), want)
+	}
+	got = Build(groups, Options{Now: now, ClosedFor: 7 * day, Boards: boards})
+	if want := []string{"a", "board:suspended", "board:open"}; !equal(ids(got[0]), want) { // newest save first
+		t.Fatalf("7d: %v, want %v", ids(got[0]), want)
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/clients"
+	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/tui/table"
@@ -72,10 +73,12 @@ func (v *SessionsView) refreshActivity() {
 		}
 	}
 	v.activityProjects = activity.Build(v.groups, activity.Options{
-		Now:     timeNow(),
-		Days:    v.activityDays,
-		Starred: starred,
-		Boards:  v.activityBoards,
+		Now:         timeNow(),
+		ClosedFor:   v.activityClosed,
+		OpenIdle:    v.activityOpenIdle,
+		HideStarred: v.activityHideStarred,
+		Starred:     starred,
+		Boards:      v.activityBoards,
 	})
 	v.activityItemsCache = nil
 	for pi := range v.activityProjects {
@@ -550,9 +553,15 @@ func (v *SessionsView) renderActivity() string {
 
 // activityTitle is the first row: what the panel lists, and the counts.
 func (v *SessionsView) activityTitle(inner int, overflow bool) string {
-	scope := "open · starred"
-	if v.activityDays > 0 {
-		scope += " · last " + plural(v.activityDays, "day", "days")
+	scope := "open"
+	if v.activityOpenIdle > 0 {
+		scope += " (idle < " + spanShort(v.activityOpenIdle) + ")"
+	}
+	if !v.activityHideStarred {
+		scope += " · starred"
+	}
+	if v.activityClosed > 0 {
+		scope += " · closed < " + spanShort(v.activityClosed)
 	}
 	left := activityTitleStyle.Render("Activity") + "  " + faintStyle.Render(scope)
 
@@ -595,9 +604,12 @@ type cardRect struct{ top, bottom, left, right int }
 // returns, for each card in display order, where it sits.
 func (v *SessionsView) activityLines(inner int) (lines []string, rects []cardRect) {
 	if len(v.activityProjects) == 0 {
-		msg := "nothing open or starred"
-		if v.activityDays > 0 {
-			msg += ", and no session used in the last " + plural(v.activityDays, "day", "days")
+		msg := "nothing open"
+		if !v.activityHideStarred {
+			msg = "nothing open or starred"
+		}
+		if v.activityClosed > 0 {
+			msg += ", and no closed session used in the last " + spanText(v.activityClosed)
 		}
 		return []string{faintStyle.Render(msg)}, nil
 	}
@@ -935,23 +947,61 @@ func (v *SessionsView) toggleActivity() {
 	v.rebuildTable()
 }
 
-// setActivityDays changes the window of the panel until claudio exits.
-func (v *SessionsView) setActivityDays(days int) {
-	v.activityDays = days
+// setActivityClosed changes how long closed sessions stay in the panel,
+// until claudio exits.
+func (v *SessionsView) setActivityClosed(d time.Duration) {
+	v.activityClosed = d
 	v.refreshActivity()
 	v.rebuildTable()
-	what := "open and starred sessions only"
-	if days > 0 {
-		what = "sessions used in the last " + plural(days, "day", "days")
+	what := "no closed sessions"
+	if d > 0 {
+		what = "closed sessions used in the last " + spanText(d)
 	}
-	v.Info("activity: " + what + " until claudio exits ([activity] days in config.toml keeps it)")
+	v.Info("activity: " + what + " until claudio exits ([activity] closed_idle in config.toml keeps it)")
+}
+
+// spanShort is a span the way config.toml writes it: "3d", "12h", "1d12h".
+func spanShort(d time.Duration) string {
+	var out string
+	if days := d / (24 * time.Hour); days > 0 {
+		out = strconv.Itoa(int(days)) + "d"
+		d -= days * 24 * time.Hour
+	}
+	if h := d / time.Hour; h > 0 {
+		out += strconv.Itoa(int(h)) + "h"
+		d -= h * time.Hour
+	}
+	if m := d / time.Minute; m > 0 {
+		out += strconv.Itoa(int(m)) + "m"
+		d -= m * time.Minute
+	}
+	if sec := d / time.Second; sec > 0 {
+		out += strconv.Itoa(int(sec)) + "s"
+	}
+	if out == "" {
+		return d.String()
+	}
+	return out
+}
+
+// spanText says a span in words: "3 days", "12 hours", "90 minutes".
+func spanText(d time.Duration) string {
+	switch {
+	case d%(24*time.Hour) == 0:
+		return plural(int(d/(24*time.Hour)), "day", "days")
+	case d%time.Hour == 0:
+		return plural(int(d/time.Hour), "hour", "hours")
+	case d%time.Minute == 0:
+		return plural(int(d/time.Minute), "minute", "minutes")
+	}
+	return d.String()
 }
 
 func init() {
 	RegisterCommand(Command{
 		Names: []string{"activity", "act"},
-		Usage: ":activity [days]",
-		Help:  "hide or show the activity panel; with a number, list that many days",
+		Usage: ":activity [time]",
+		Help:  "hide or show the activity panel; with a time (12h, 3d), how long closed sessions stay",
 		Run: func(a *App, rest string) tea.Cmd {
 			v := a.Sessions()
 			rest = strings.TrimSpace(rest)
@@ -959,15 +1009,15 @@ func init() {
 				v.toggleActivity()
 				return nil
 			}
-			days, err := strconv.Atoi(rest)
-			if err != nil || days < 0 {
-				v.Warn(":activity  |  :activity <days>   (0: open and starred only)")
+			d, err := config.ParseSpan(rest)
+			if err != nil {
+				v.Warn(":activity  |  :activity <time: 12h, 3d, 1w; a number is days>   (0: no closed sessions)")
 				return nil
 			}
 			if v.hideActivity {
 				v.toggleActivity()
 			}
-			v.setActivityDays(days)
+			v.setActivityClosed(d)
 			return nil
 		},
 	})
