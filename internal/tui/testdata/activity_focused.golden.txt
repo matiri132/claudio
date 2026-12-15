@@ -34,4 +34,4 @@ claudio  ▸  :sessions
 │ ▌ terraform state migration                           30d                                                            │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 3 groups • 6 sessions • 3 live • 1 waiting
-[↵] focus / resume • [d] describe • [s] star • [B] min/max boards • [1-9] resume ★ • [tab/esc] projects • [:] cmd • [←↓↑
+[↵] focus / resume • [M] message • [d] describe • [s] star • [B] min/max boards • [1-9] resume ★ • [tab/esc] projects • 

@@ -259,6 +259,8 @@ func (v *SessionsView) handleActivityKey(k tea.KeyMsg) (tea.Cmd, bool) {
 	case "B":
 		v.toggleBoardsMinimized()
 		return nil, true
+	case "M":
+		return v.messageTarget(), true
 	case "backspace":
 		return nil, true
 	}

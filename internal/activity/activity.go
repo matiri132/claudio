@@ -23,9 +23,12 @@ type Board struct {
 	Name     string
 	Projects []string // folders of the projects its sessions belong to
 	Sessions int
-	SavedAt  time.Time
-	State    string    // "open", "suspended", "closed", or "" when the feature has none
-	Since    time.Time // when it entered State; shown instead of SavedAt when not open
+	// SessionIDs are its sessions at the last save; M sends a message to
+	// those still open.
+	SessionIDs []string
+	SavedAt    time.Time
+	State      string    // "open", "suspended", "closed", or "" when the feature has none
+	Since      time.Time // when it entered State; shown instead of SavedAt when not open
 	// Workspaces hold its windows, as the window manager names them
 	// ("3: api"); the minimized board shows their numbers.
 	Workspaces []string

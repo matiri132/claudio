@@ -402,9 +402,9 @@ func (v *SessionsView) HelpLine() string {
 				boards = " • [B] min/max boards"
 			}
 			if it := v.activityCursor(); it != nil && it.entry.Board != nil {
-				return renderHelp("[↵] board list" + boards + " • [b] boards • [tab/esc] projects • [:] cmd • [←↓↑→/hjkl] nav")
+				return renderHelp("[↵] board list • [M] message its sessions" + boards + " • [b] boards • [tab/esc] projects • [:] cmd • [←↓↑→/hjkl] nav")
 			}
-			return renderHelp("[↵] focus / resume • [d] describe • [s] star" + boards + " • [1-9] resume ★ • [tab/esc] projects • [:] cmd • [←↓↑→/hjkl] nav")
+			return renderHelp("[↵] focus / resume • [M] message • [d] describe • [s] star" + boards + " • [1-9] resume ★ • [tab/esc] projects • [:] cmd • [←↓↑→/hjkl] nav")
 		}
 		if v.activityRows() > 0 {
 			return renderHelp("[↵/l] open • [tab] activity • [d] describe • [1-9] resume ★ • [⇧1-9] unstar • [r] refresh • [:] cmd • [↑↓/jk] nav")
@@ -572,6 +572,7 @@ func (v *SessionsView) renderHelpCard() string {
 		labelLine("  d", "describe selected"),
 		labelLine("  Tab", "move between the projects and the activity panel"),
 		labelLine("  B", "activity panel: minimize or expand every board"),
+		labelLine("  M", "activity panel: message every open session of the board (or the session)"),
 		labelLine("  s", "star / unstar session (session list, activity panel)"),
 		labelLine("  1..9", "resume the starred session with that number (home)"),
 		labelLine("  Shift+1..9", "unstar the starred session with that number (US layout)"),

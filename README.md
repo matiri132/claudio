@@ -52,6 +52,16 @@ way to resume any of them in a fresh terminal.
   card focuses the window of an open session or resumes a closed one.
   Starred sessions are listed whatever their age, and the first nine
   carry the number key that resumes them.
+- **Message a board** — `M` in the activity panel opens a box to write one
+  message, over several lines if needed, and sends it to every open
+  session of the board under the cursor (on a session card: its project's
+  board, or that session alone). It goes through the inbox socket that
+  [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging.md)
+  opens in each session (claude 2.1.224 or later), so no window takes the
+  focus. Each Claude reads it as a message from another session: it cannot
+  approve a permission prompt and a `/command` in it arrives as text. A
+  session busy on a turn queues it; one that skips permission prompts
+  holds it until its user approves it.
 - **Live detection** — sessions that are actively being written by a running
   `claude` process are flagged via `/proc/<pid>/comm` + `/proc/<pid>/cwd`.
   Resume / delete / move are refused on live transcripts to avoid corrupting
@@ -256,6 +266,7 @@ verbatim.
 | `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save now, `x` forget) |
 | `Tab` | Home screen: move between the project list and the activity panel |
 | `B` | Activity panel: minimize every board to a square, or expand them back |
+| `M` | Activity panel: write one message to every open session of the board (or to the session); `Ctrl+S` sends it |
 | `s` | Star or unstar the session (session list, activity panel) |
 | `1`…`9` | Home screen: resume the starred session with that number |
 | `Shift+1`…`9` | Home screen: unstar the starred session with that number (US layout) |

@@ -57,6 +57,10 @@ func DataDir() string { return filepath.Join(xdg("XDG_DATA_HOME", ".local", "sha
 // ClaudeDir is Claude Code's own directory, ~/.claude.
 func ClaudeDir() string { return filepath.Join(Home(), ".claude") }
 
+// RuntimeDir is $XDG_RUNTIME_DIR, where running programs keep their
+// sockets; "" when the session sets none.
+func RuntimeDir() string { return os.Getenv("XDG_RUNTIME_DIR") }
+
 // Display returns p with the user's home directory replaced by "~".
 func Display(p string) string {
 	h := Home()

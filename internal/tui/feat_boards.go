@@ -469,6 +469,7 @@ func activityBoards() ([]activity.Board, error) {
 			Name:       b.Name,
 			Projects:   []string{b.Project},
 			Sessions:   len(b.Members),
+			SessionIDs: memberIDs(b),
 			SavedAt:    b.SavedAt,
 			State:      string(b.State),
 			Since:      b.Since,
@@ -477,6 +478,14 @@ func activityBoards() ([]activity.Board, error) {
 		})
 	}
 	return out, nil
+}
+
+func memberIDs(b boards.Board) []string {
+	out := make([]string, 0, len(b.Members))
+	for _, m := range b.Members {
+		out = append(out, m.ID)
+	}
+	return out
 }
 
 // boardsOverlay is the list of every board with the sessions of the one

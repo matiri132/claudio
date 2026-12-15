@@ -16,6 +16,15 @@
   the choice is kept across restarts.
 - In the panel, the arrows and `hjkl` move to the nearest card in that
   direction, as the cards sit on screen.
+- `M` in the panel writes one message to every open session of a board,
+  or of the board of the session's project, or to the session alone when
+  its project has none. The box takes several lines (Enter breaks the
+  line, `Ctrl+S` sends). The message goes through each session's
+  cross-session inbox socket, so no window takes the focus; claude 2.1.224
+  or later opens one. Each Claude reads it as a message from another
+  session: it cannot approve a permission prompt, a `/command` in it is
+  plain text, and a session that skips permission prompts holds it for
+  its user.
 - `[activity]` in `config.toml` sets what the panel lists, with times like
   `12h`, `3d` or `1w` counted from a session's last message:
   `closed_idle` (closed sessions, `"3d"` by default; `"0"`: none),

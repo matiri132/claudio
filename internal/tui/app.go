@@ -55,6 +55,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return a, boardOpener(a, m.Board)
 	}
+	if m, ok := msg.(OpenMessageMsg); ok {
+		return a, a.OpenOverlay(newMessageOverlay(m))
+	}
 	if a.commandMode {
 		return a.updateCommand(msg)
 	}
