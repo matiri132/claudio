@@ -46,6 +46,7 @@ claudio  ▸  :help
 │    ↑↓ / jk          navigate                                                                                                                               │
 │    d                describe selected                                                                                                                      │
 │    Tab              move between the projects and the activity panel                                                                                       │
+│    B                activity panel: minimize or expand every board                                                                                         │
 │    s                star / unstar session (session list, activity panel)                                                                                   │
 │    1..9             resume the starred session with that number (home)                                                                                     │
 │    Shift+1..9       unstar the starred session with that number (US layout)                                                                                │

@@ -225,10 +225,16 @@ func (v *SessionsView) handleActivityKey(k tea.KeyMsg) (tea.Cmd, bool) {
 		v.setActivityFocus(false)
 		return nil, true
 	case "j", "down":
-		v.moveActivity(1)
+		v.stepActivity(0, 1)
 		return nil, true
 	case "k", "up":
-		v.moveActivity(-1)
+		v.stepActivity(0, -1)
+		return nil, true
+	case "l", "right":
+		v.stepActivity(1, 0)
+		return nil, true
+	case "h", "left":
+		v.stepActivity(-1, 0)
 		return nil, true
 	case "g", "home":
 		v.moveActivity(-n)
@@ -236,7 +242,7 @@ func (v *SessionsView) handleActivityKey(k tea.KeyMsg) (tea.Cmd, bool) {
 	case "G", "end":
 		v.moveActivity(n)
 		return nil, true
-	case "enter", "l":
+	case "enter":
 		return v.openActivityItem(), true
 	case "d":
 		if it := v.activityCursor(); it != nil && it.entry.Session != nil {
@@ -247,7 +253,10 @@ func (v *SessionsView) handleActivityKey(k tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	case "s":
 		return v.toggleStarOnCursor(), true
-	case "h", "backspace":
+	case "B":
+		v.toggleBoardsMinimized()
+		return nil, true
+	case "backspace":
 		return nil, true
 	}
 	return nil, false
@@ -260,6 +269,87 @@ func (v *SessionsView) moveActivity(delta int) {
 	}
 	v.activityIdx = min(max(v.activityIdx+delta, 0), n-1)
 	v.activitySel = v.activityItemsCache[v.activityIdx].key
+}
+
+// stepActivity moves the cursor to the nearest card in a direction, as the
+// cards sit on screen. Left and right go to the nearest card that shares
+// lines with the current one. Up and down go to the project of the nearest
+// card that way (the same project when it has another row); inside it, a
+// board goes to its board, and a session to the nearest row, counted from
+// where cards start so a framed board taller than its sessions does not
+// win, then to the nearest column. At an edge the cursor stays.
+func (v *SessionsView) stepActivity(dx, dy int) {
+	_, rects := v.activityLines(v.activityInner())
+	if v.activityIdx >= len(rects) {
+		return
+	}
+	items := v.activityItemsCache
+	cur := rects[v.activityIdx]
+	center := func(r cardRect) int { return r.left + r.right }
+	best, bestScore := -1, [3]int{}
+	consider := func(i int, score [3]int) {
+		if best < 0 || score[0] < bestScore[0] ||
+			score[0] == bestScore[0] && (score[1] < bestScore[1] || score[1] == bestScore[1] && score[2] < bestScore[2]) {
+			best, bestScore = i, score
+		}
+	}
+
+	if dx != 0 {
+		for i, r := range rects {
+			if i == v.activityIdx || r.top > cur.bottom || r.bottom < cur.top {
+				continue
+			}
+			if dx > 0 && r.left > cur.right {
+				consider(i, [3]int{r.left - cur.right, abs(r.top - cur.top), 0})
+			} else if dx < 0 && r.right < cur.left {
+				consider(i, [3]int{cur.left - r.right, abs(r.top - cur.top), 0})
+			}
+		}
+	} else {
+		beyond := func(r cardRect) bool {
+			if dy < 0 {
+				return r.bottom < cur.top
+			}
+			return r.top > cur.bottom
+		}
+		gap := func(r cardRect) int {
+			if dy < 0 {
+				return cur.top - r.bottom
+			}
+			return r.top - cur.bottom
+		}
+		near := -1
+		for i, r := range rects {
+			if i != v.activityIdx && beyond(r) && (near < 0 || gap(r) < gap(rects[near])) {
+				near = i
+			}
+		}
+		if near < 0 {
+			return
+		}
+		fromBoard := items[v.activityIdx].entry.Board != nil
+		for i, r := range rects {
+			if i == v.activityIdx || !beyond(r) || items[i].project != items[near].project {
+				continue
+			}
+			kind := 1
+			if fromBoard && items[i].entry.Board != nil {
+				kind = 0
+			}
+			consider(i, [3]int{kind, abs(r.top - cur.top), abs(center(r) - center(cur))})
+		}
+	}
+	if best >= 0 {
+		v.activityIdx = best
+		v.activitySel = items[best].key
+	}
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // openActivityItem is Enter on a card: the window of an open session, a
@@ -326,12 +416,63 @@ func activityColumns(inner int) int {
 // activityContentLines is how many lines the cards take at the current
 // width, without the title.
 func (v *SessionsView) activityContentLines() int {
-	cols := activityColumns(v.activityInner())
-	lines := 0
-	for _, p := range v.activityProjects {
-		lines += 1 + 2*((len(p.Entries)+cols-1)/cols)
+	lines, _ := v.activityLines(v.activityInner())
+	return max(len(lines), 1)
+}
+
+// projectGrid is how a project's cards are placed: sessions in a grid on
+// the left and its boards stacked in a slot on the right edge, as framed
+// cards or, minimized, as small squares. When the panel is too narrow for
+// a second column, framed boards follow the sessions instead (slot 0).
+type projectGrid struct {
+	sessions, boards []int // indexes into the project's entries
+	cols, cw         int   // session columns and card width
+	slot             int   // width of the board slot; 0: none
+	minimized        bool
+}
+
+const (
+	boardSquareMin = 6
+	boardBoxLines  = 4 // a framed board: border, two lines, border
+	cardLines      = 2
+)
+
+func (v *SessionsView) projectLayout(p *activity.Project, inner int) projectGrid {
+	var g projectGrid
+	for i, e := range p.Entries {
+		if e.Board != nil {
+			g.boards = append(g.boards, i)
+		} else {
+			g.sessions = append(g.sessions, i)
+		}
 	}
-	return max(lines, 1)
+	grid := func(width int) {
+		g.cols = activityColumns(width)
+		g.cw = (width - (g.cols-1)*activityCardGap) / g.cols
+	}
+	switch {
+	case len(g.boards) == 0:
+		grid(inner)
+	case v.boardsMinimized():
+		g.minimized = true
+		for _, i := range g.boards {
+			g.slot = max(g.slot, boardSquareWidth(p.Entries[i].Board))
+		}
+		grid(inner - g.slot - activityCardGap)
+	case activityColumns(inner) >= 2:
+		all := activityColumns(inner)
+		cw := (inner - (all-1)*activityCardGap) / all
+		grid(inner - cw - activityCardGap)
+		g.slot = cw
+	default:
+		grid(inner)
+	}
+	return g
+}
+
+// boardsMinimized reports whether the panel draws every board as a square.
+func (v *SessionsView) boardsMinimized() bool {
+	return v.meta != nil && v.meta.BoardsMinimized()
 }
 
 // activityRows is the height of the panel: what its cards need, up to half
@@ -370,16 +511,16 @@ func (v *SessionsView) renderActivity() string {
 	}
 	inner := v.activityInner()
 	view := rows - 3 // borders and title
-	lines, at := v.activityLines(inner)
+	lines, rects := v.activityLines(inner)
 
 	// Scroll so the selected card is on screen, with its project header
 	// when it is the first card of the project.
-	if len(at) > 0 && v.activityIdx < len(at) {
-		top := at[v.activityIdx]
+	if v.activityIdx < len(rects) {
+		top := rects[v.activityIdx].top
 		if top > 0 && strings.HasPrefix(ansi.Strip(lines[top-1]), projectMark) {
 			top-- // the project header right above
 		}
-		bottom := at[v.activityIdx] + 1
+		bottom := rects[v.activityIdx].bottom
 		if top < v.activityOffset {
 			v.activityOffset = top
 		}
@@ -446,9 +587,13 @@ const (
 	projectMark = "■"
 )
 
+// cardRect is where a card sits in the panel's lines: the first and last
+// line, and the first and last cell.
+type cardRect struct{ top, bottom, left, right int }
+
 // activityLines draws every project header and card at width inner, and
-// returns, for each card in display order, the line it starts on.
-func (v *SessionsView) activityLines(inner int) (lines []string, at []int) {
+// returns, for each card in display order, where it sits.
+func (v *SessionsView) activityLines(inner int) (lines []string, rects []cardRect) {
 	if len(v.activityProjects) == 0 {
 		msg := "nothing open or starred"
 		if v.activityDays > 0 {
@@ -456,34 +601,160 @@ func (v *SessionsView) activityLines(inner int) (lines []string, at []int) {
 		}
 		return []string{faintStyle.Render(msg)}, nil
 	}
-	cols := activityColumns(inner)
-	cw := (inner - (cols-1)*activityCardGap) / cols
-	gap := strings.Repeat(" ", activityCardGap)
-	idx := 0
+	rects = make([]cardRect, len(v.activityItemsCache))
+	base := 0 // item index of the project's first entry
 	for pi := range v.activityProjects {
 		p := &v.activityProjects[pi]
 		name, color := v.projectNameColor(p.Path)
 		lines = append(lines, projectHeader(name, color, p, inner))
-		for start := 0; start < len(p.Entries); start += cols {
-			var top, bottom []string
-			for c := 0; c < cols; c++ {
-				i := start + c
-				if i >= len(p.Entries) {
-					top = append(top, strings.Repeat(" ", cw))
-					bottom = append(bottom, strings.Repeat(" ", cw))
-					continue
-				}
-				selected := v.activityFocus && idx == v.activityIdx
-				l1, l2 := v.renderCard(p.Entries[i], color, cw, selected)
-				top = append(top, l1)
-				bottom = append(bottom, l2)
-				at = append(at, len(lines))
-				idx++
+		g := v.projectLayout(p, inner)
+		top := len(lines)
+		place := func(i, line, left, w, h int) bool {
+			if base+i < len(rects) {
+				rects[base+i] = cardRect{top: line, bottom: line + h - 1, left: left, right: left + w - 1}
 			}
-			lines = append(lines, strings.TrimRight(strings.Join(top, gap), " "), strings.TrimRight(strings.Join(bottom, gap), " "))
+			return v.activityFocus && base+i == v.activityIdx
+		}
+		board := func(i, line, left, w int) []string {
+			b := p.Entries[i].Board
+			if g.minimized {
+				sel := place(i, line, left, w, cardLines)
+				l1, l2 := boardSquare(b, color, w, sel)
+				return []string{l1, l2}
+			}
+			return boardBox(b, color, w, place(i, line, left, w, boardBoxLines))
+		}
+
+		// Sessions: a grid on the left, two lines per card.
+		var left []string
+		for k, i := range g.sessions {
+			r, c := k/g.cols, k%g.cols
+			if c == 0 {
+				left = append(left, "", "")
+			}
+			x := c * (g.cw + activityCardGap)
+			l1, l2 := v.renderCard(p.Entries[i], color, g.cw, place(i, top+r*cardLines, x, g.cw, cardLines))
+			at := r * cardLines
+			left[at] = padRight(left[at], x) + l1
+			left[at+1] = padRight(left[at+1], x) + l2
+		}
+
+		if g.slot == 0 {
+			// Too narrow for a slot: framed boards follow the sessions.
+			for _, i := range g.boards {
+				left = append(left, board(i, top+len(left), 0, inner)...)
+			}
+			for _, l := range left {
+				lines = append(lines, strings.TrimRight(l, " "))
+			}
+			base += len(p.Entries)
+			continue
+		}
+
+		// Boards: stacked in the slot on the right edge.
+		slotX := inner - g.slot
+		var right []string
+		for _, i := range g.boards {
+			right = append(right, board(i, top+len(right), slotX, g.slot)...)
+		}
+		for j := 0; j < max(len(left), len(right)); j++ {
+			l, r := "", ""
+			if j < len(left) {
+				l = left[j]
+			}
+			if j < len(right) {
+				r = right[j]
+			}
+			if r != "" {
+				l = padRight(l, slotX) + r
+			}
+			lines = append(lines, strings.TrimRight(l, " "))
+		}
+		base += len(p.Entries)
+	}
+	return lines, rects
+}
+
+// padRight pads s with spaces to w cells.
+func padRight(s string, w int) string {
+	return s + strings.Repeat(" ", max(w-ansi.StringWidth(s), 0))
+}
+
+// boardBox is an expanded board: its name, state, workspaces and sessions
+// in a frame of the project's colour, boardBoxLines tall and w wide.
+func boardBox(b *activity.Board, color string, w int, selected bool) []string {
+	l1 := "▣ " + lipgloss.NewStyle().Bold(true).Render("board "+b.Name)
+	note := b.Note
+	if note == "" {
+		note = plural(b.Sessions, "session", "sessions")
+	}
+	when := "saved " + ageSince(b.SavedAt) + " ago"
+	if b.State != "" && b.State != "open" && !b.Since.IsZero() {
+		when = b.State + " " + ageSince(b.Since) + " ago"
+	}
+	in := w - 4 // borders and a space on each side
+	body1 := spread(l1, boardStateText(b.State), in)
+	body2 := spread(faintStyle.Render(note), faintStyle.Render(when), in)
+	if color == "" {
+		color = "240"
+	}
+	frame := lipgloss.NewStyle().Foreground(lipgloss.Color(color))
+	if selected {
+		frame = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
+		body1 = activitySelStyle.Render(ansi.Strip(body1))
+		body2 = activitySelStyle.Render(ansi.Strip(body2))
+	}
+	edge := strings.Repeat("─", max(w-2, 0))
+	return []string{
+		frame.Render("╭" + edge + "╮"),
+		frame.Render("│") + " " + body1 + " " + frame.Render("│"),
+		frame.Render("│") + " " + body2 + " " + frame.Render("│"),
+		frame.Render("╰" + edge + "╯"),
+	}
+}
+
+// boardSquare is a minimized board: two lines in the project's colour, the
+// board mark and state on top and its workspaces below.
+func boardSquare(b *activity.Board, color string, w int, selected bool) (string, string) {
+	mark := "▦"
+	switch b.State {
+	case "suspended":
+		mark += " ‖"
+	case "closed":
+		mark += " " + closedGlyph
+	}
+	style := lipgloss.NewStyle().Width(w).Align(lipgloss.Center).Bold(true)
+	if selected {
+		style = style.Inherit(activitySelStyle)
+	} else {
+		if color == "" {
+			color = "240"
+		}
+		style = style.Background(lipgloss.Color(color)).Foreground(lipgloss.Color(clients.TextOn(color)))
+	}
+	ws := ansi.Truncate(boardSquareLabel(b), w-2, "…")
+	return style.Render(mark), style.Render(ws)
+}
+
+// boardSquareWidth fits the workspace label, with a cell of margin.
+func boardSquareWidth(b *activity.Board) int {
+	return min(max(boardSquareMin, ansi.StringWidth(boardSquareLabel(b))+2), 14)
+}
+
+// boardSquareLabel is "ws 3" or "ws 3·5": the numbers of the workspaces,
+// or their names when they have none.
+func boardSquareLabel(b *activity.Board) string {
+	var ids []string
+	for _, w := range b.Workspaces {
+		id, _, _ := strings.Cut(w, ":")
+		if id = strings.TrimSpace(id); id != "" {
+			ids = append(ids, id)
 		}
 	}
-	return lines, at
+	if len(ids) == 0 {
+		return "board"
+	}
+	return "ws " + strings.Join(ids, "·")
 }
 
 // projectNameColor is the name and colour a project is listed with.
@@ -507,39 +778,24 @@ func projectHeader(name, color string, p *activity.Project, inner int) string {
 	return head
 }
 
-// renderCard draws the two lines of a card, each exactly w cells wide.
+// renderCard draws the two lines of a session card, each exactly w cells
+// wide.
 func (v *SessionsView) renderCard(e activity.Entry, color string, w int, selected bool) (string, string) {
-	var l1, r1, l2, r2 string
-	if e.Board != nil {
-		b := e.Board
-		l1 = " ▣ " + lipgloss.NewStyle().Bold(true).Render("board "+b.Name)
-		r1 = boardStateText(b.State)
-		note := b.Note
-		if note == "" {
-			note = plural(b.Sessions, "session", "sessions")
-		}
-		l2 = " " + faintStyle.Render(note)
-		when := "saved " + ageSince(b.SavedAt) + " ago"
-		if b.State != "" && b.State != "open" && !b.Since.IsZero() {
-			when = b.State + " " + ageSince(b.Since) + " ago"
-		}
-		r2 = faintStyle.Render(when)
-	} else {
-		s := *e.Session
-		l1 = " " + ticketBadge(s, color) + " " + statusText(s)
-		if e.Star > 0 {
-			r1 = starGlyphStyle.Render("★" + strconv.Itoa(e.Star))
-		} else if e.Starred {
-			r1 = starGlyphStyle.Render("★")
-		}
-		l2 = " " + titleCell(s)
-		var meta []string
-		if s.ContextPct != nil {
-			meta = append(meta, ctxText(*s.ContextPct))
-		}
-		meta = append(meta, faintStyle.Render(ageSince(s.LastActivity)))
-		r2 = strings.Join(meta, faintStyle.Render(" · "))
+	s := *e.Session
+	l1 := " " + ticketBadge(s, color) + " " + statusText(s)
+	r1 := ""
+	if e.Star > 0 {
+		r1 = starGlyphStyle.Render("★" + strconv.Itoa(e.Star))
+	} else if e.Starred {
+		r1 = starGlyphStyle.Render("★")
 	}
+	l2 := " " + titleCell(s)
+	var meta []string
+	if s.ContextPct != nil {
+		meta = append(meta, ctxText(*s.ContextPct))
+	}
+	meta = append(meta, faintStyle.Render(ageSince(s.LastActivity)))
+	r2 := strings.Join(meta, faintStyle.Render(" · "))
 	bar := colorName(cardBar, color)
 	if selected {
 		line1 := activitySelStyle.Render(cardSel + ansi.Strip(spread(l1, r1, w-1)))
@@ -629,6 +885,31 @@ func spread(left, right string, w int) string {
 	left = ansi.Truncate(left, lw, "…")
 	pad := max(w-ansi.StringWidth(left)-rw, 0)
 	return left + strings.Repeat(" ", pad) + right
+}
+
+// toggleBoardsMinimized draws every board of the panel as a square, or
+// back as a framed card, and remembers the choice.
+func (v *SessionsView) toggleBoardsMinimized() {
+	if !v.anyBoard() {
+		v.Info("no board in the activity panel")
+		return
+	}
+	if v.meta == nil {
+		v.Error("no metadata store available")
+		return
+	}
+	if _, err := v.meta.ToggleBoardsMinimized(); err != nil {
+		v.Error("save failed: " + err.Error())
+	}
+}
+
+func (v *SessionsView) anyBoard() bool {
+	for _, it := range v.activityItemsCache {
+		if it.entry.Board != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // ----- command -----

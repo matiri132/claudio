@@ -64,12 +64,12 @@ func (e RoadmapEntry) IsEmpty() bool {
 	return !e.Flagged && e.Upvotes == 0
 }
 
-// UIPrefs is small, scalar UI state that the user expects to survive a
-// restart. Today it carries only the activity-panel hide bit; the file
-// stays a flat namespace under `[ui]` so future toggles can land here
-// without schema churn.
+// UIPrefs is small UI state that the user expects to survive a restart:
+// the activity-panel hide bit and whether its boards are minimized. The file stays a flat namespace under `[ui]` so future
+// toggles can land here without schema churn.
 type UIPrefs struct {
-	HideActivity bool `toml:"hide_activity,omitempty"`
+	HideActivity   bool `toml:"hide_activity,omitempty"`
+	MinimizeBoards bool `toml:"minimize_boards,omitempty"`
 }
 
 // Store is the in-memory view of ~/.config/claudio/projects.toml.
@@ -522,6 +522,18 @@ func (s *Store) HideActivity() bool {
 func (s *Store) ToggleActivityVisible() (hidden bool, err error) {
 	s.ui.HideActivity = !s.ui.HideActivity
 	return s.ui.HideActivity, s.Save()
+}
+
+// BoardsMinimized reports whether the activity panel draws every board as
+// a small square instead of a card.
+func (s *Store) BoardsMinimized() bool {
+	return s.ui.MinimizeBoards
+}
+
+// ToggleBoardsMinimized flips BoardsMinimized and persists.
+func (s *Store) ToggleBoardsMinimized() (minimized bool, err error) {
+	s.ui.MinimizeBoards = !s.ui.MinimizeBoards
+	return s.ui.MinimizeBoards, s.Save()
 }
 
 // StarredIDs returns the UUIDs of all starred sessions, in stable

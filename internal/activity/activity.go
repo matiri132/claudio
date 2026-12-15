@@ -26,7 +26,10 @@ type Board struct {
 	SavedAt  time.Time
 	State    string    // "open", "suspended", "closed", or "" when the feature has none
 	Since    time.Time // when it entered State; shown instead of SavedAt when not open
-	Note     string    // where it is, in a few words ("ws 3 · 2 sessions"); "" for the count
+	// Workspaces hold its windows, as the window manager names them
+	// ("3: api"); the minimized board shows their numbers.
+	Workspaces []string
+	Note       string // where it is, in a few words ("ws 3 · 2 sessions"); "" for the count
 }
 
 // Entry is one card of the panel: a session or a board.

@@ -8,9 +8,14 @@
   on a card focuses the window of an open session or resumes a closed one,
   and `d`, `s`, `:ticket`, `:title`, `:view` and the other session commands
   act on it.
-- Boards appear in the activity panel as a card under their project, with
-  their state, workspaces and sessions, instead of a box of their own above
-  the project list. Enter on a board card opens the board list on it.
+- Boards appear in the activity panel, framed in their project's colour on
+  the right of the project's cards, with their state, workspaces and
+  sessions, instead of a box of their own above the project list. Enter on
+  a board opens the board list on it. `B` minimizes every board to a square
+  in its project's colour (`▦` and its workspaces) or expands them back;
+  the choice is kept across restarts.
+- In the panel, the arrows and `hjkl` move to the nearest card in that
+  direction, as the cards sit on screen.
 - `[activity] days` in `config.toml` sets how many days back the panel
   looks (`0`: open and starred sessions only). `:activity <days>` changes
   it until claudio exits, and `:activity` hides or shows the panel.

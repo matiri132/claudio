@@ -47,7 +47,8 @@ way to resume any of them in a fresh terminal.
   three days, as cards grouped by project, each with its main ticket, its
   status and for how long (`! needs you 40s`, `◐ working 3m`), its title,
   its context use and its last activity. Boards saved in that time appear
-  under their projects. Tab moves the focus to the panel; Enter on a card
+  framed on the right of their project's cards; `B` minimizes them all to
+  squares in their project's colour. Tab moves the focus to the panel; Enter on a card
   focuses the window of an open session or resumes a closed one. Starred
   sessions are always listed, and the first nine carry the number key that
   resumes them.
@@ -198,7 +199,8 @@ After `claudio init` ran:
    directory that has at least one `.jsonl` transcript under it.
 3. `↵` / `l` on a group drills into its sessions. `↵` / `l` on a session
    resumes it in a new terminal window. Esc / `h` goes back.
-4. Tab moves to the activity panel below the projects: `↵` on a card takes
+4. Tab moves to the activity panel below the projects. The arrows or
+   `hjkl` move between its cards as they sit on screen; `↵` on a card takes
    you to that session's window, or resumes it when it is closed.
 5. `:` opens command mode. Try `:rename Yalo` on the cursor's group, or
    `:group create Clientes`. Tab autocompletes group names.
@@ -253,6 +255,7 @@ verbatim.
 | `d` | Describe the selected item (full card) |
 | `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save now, `x` forget) |
 | `Tab` | Home screen: move between the project list and the activity panel |
+| `B` | Activity panel: minimize every board to a square, or expand them back |
 | `s` | Star or unstar the session (session list, activity panel) |
 | `1`…`9` | Home screen: resume the starred session with that number |
 | `Shift+1`…`9` | Home screen: unstar the starred session with that number (US layout) |

@@ -466,13 +466,14 @@ func activityBoards() ([]activity.Board, error) {
 			note = ws + " · " + note
 		}
 		out = append(out, activity.Board{
-			Name:     b.Name,
-			Projects: []string{b.Project},
-			Sessions: len(b.Members),
-			SavedAt:  b.SavedAt,
-			State:    string(b.State),
-			Since:    b.Since,
-			Note:     note,
+			Name:       b.Name,
+			Projects:   []string{b.Project},
+			Sessions:   len(b.Members),
+			SavedAt:    b.SavedAt,
+			State:      string(b.State),
+			Since:      b.Since,
+			Workspaces: b.Workspaces(),
+			Note:       note,
 		})
 	}
 	return out, nil
