@@ -16,9 +16,10 @@ type Group struct {
 }
 
 // BuildGroups clusters sessions by their shallowest ancestor that is itself a
-// session path. Walking stops at home so home-rooted sessions don't pull
-// everything into a single bucket. Groups by canonical Cwd when available,
-// falling back to the lossy decoded project directory.
+// session path. Walking stops at home, and at every folder in alsoStop, so
+// home-rooted sessions don't pull everything into a single bucket. Groups
+// by canonical Cwd when available, falling back to the lossy decoded
+// project directory.
 //
 // owner (from metadata.Store.MemberOwners) overrides ancestry for paths the
 // user explicitly adopted into another project: an owned path is routed to
@@ -27,7 +28,13 @@ type Group struct {
 // swallow every project underneath it, which is exactly what ancestry
 // grouping gets wrong when unrelated repos share a parent. Pass nil for
 // pure ancestry behavior.
-func BuildGroups(sessions []SessionSummary, home string, owner map[string]string) []Group {
+func BuildGroups(sessions []SessionSummary, home string, owner map[string]string, alsoStop ...string) []Group {
+	stop := map[string]bool{"/": true, home: true}
+	for _, s := range alsoStop {
+		if s != "" {
+			stop[s] = true
+		}
+	}
 	pathOf := func(s SessionSummary) string {
 		if s.Cwd != "" {
 			return s.Cwd
@@ -52,7 +59,7 @@ func BuildGroups(sessions []SessionSummary, home string, owner map[string]string
 		cur := p
 		for {
 			parent := filepath.Dir(cur)
-			if parent == cur || parent == "/" || parent == home {
+			if parent == cur || stop[parent] {
 				break
 			}
 			if paths[parent] {

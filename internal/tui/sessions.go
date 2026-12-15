@@ -882,7 +882,7 @@ func loadSessionsCmd(owner map[string]string) tea.Cmd {
 			}
 		}
 		enrichSessions(sessions)
-		groups := domain.BuildGroups(sessions, pathutil.Home(), owner)
+		groups := domain.BuildGroups(sessions, pathutil.Home(), owner, pathutil.AccountHome())
 		boards, boardsErr := listBoards()
 		return sessionsLoadedMsg{groups: groups, boards: boards, boardsErr: boardsErr}
 	}

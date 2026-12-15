@@ -2,8 +2,10 @@ package pathutil
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // This package is the single place where claudio resolves the user's home
@@ -15,6 +17,26 @@ func Home() string {
 	h, _ := os.UserHomeDir()
 	return h
 }
+
+// AccountHome is the home directory of the account running claudio, from
+// the user database, when it differs from Home(); "" otherwise. It differs
+// when HOME was moved, as scripts/try.sh does at level 2: the copied
+// sessions still point under the account's home.
+func AccountHome() string {
+	h := accountHome()
+	if h == "" || h == Home() {
+		return ""
+	}
+	return h
+}
+
+var accountHome = sync.OnceValue(func() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return u.HomeDir
+})
 
 func xdg(env string, fallback ...string) string {
 	if v := os.Getenv(env); v != "" {
