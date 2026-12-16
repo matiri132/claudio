@@ -83,6 +83,9 @@ func (v *SessionsView) RequestMove() (tea.Cmd, error) {
 	if s.Live {
 		return nil, fmt.Errorf("session is live (pid %d) — refusing to move", s.LivePID)
 	}
+	if v.mode == modeGroups {
+		s = v.enterProjectOf(s) // asked from the activity panel
+	}
 	startDir := filepath.Dir(s.Cwd)
 	if startDir == "" || startDir == "." {
 		startDir = pathutil.Home()
@@ -119,6 +122,9 @@ func (v *SessionsView) RequestMoveTo(target string) (tea.Cmd, error) {
 	}
 	if abs == s.Cwd {
 		return nil, fmt.Errorf("session is already at %s", abs)
+	}
+	if v.mode == modeGroups {
+		s = v.enterProjectOf(s) // asked from the activity panel
 	}
 	cp := *s
 	v.pendingMoveSession = &cp

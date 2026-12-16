@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
-
 	"github.com/matiri132/claudio/internal/tui/table"
 
 	"github.com/matiri132/claudio/internal/domain"
@@ -13,10 +11,6 @@ import (
 )
 
 func (v *SessionsView) rebuildTable() {
-	height := 20
-	if v.height > 0 {
-		height = v.tableViewportHeight()
-	}
 	var cols []table.Column
 	var rows []table.Row
 	switch v.mode {
@@ -38,6 +32,12 @@ func (v *SessionsView) rebuildTable() {
 		cols = moveColumns(v.width)
 		rows = v.moveRows()
 	}
+	// After the rows: the activity panel's height depends on how many
+	// project rows there are.
+	height := 20
+	if v.height > 0 {
+		height = v.tableViewportHeight()
+	}
 
 	layoutKey := columnLayoutKey(v.mode)
 	prevKey := columnLayoutKey(v.lastBuiltMode)
@@ -48,17 +48,7 @@ func (v *SessionsView) rebuildTable() {
 			table.WithFocused(true),
 			table.WithHeight(height),
 		)
-		st := table.DefaultStyles()
-		st.Header = st.Header.
-			BorderStyle(lipgloss.NormalBorder()).
-			BorderForeground(lipgloss.Color("240")).
-			BorderBottom(true).
-			Bold(true)
-		st.Selected = st.Selected.
-			Foreground(lipgloss.Color("229")).
-			Background(lipgloss.Color("57")).
-			Bold(true)
-		t.SetStyles(st)
+		t.SetStyles(tableStyles(false))
 		v.table = t
 		v.tableInitialized = true
 	} else {
@@ -77,6 +67,7 @@ func (v *SessionsView) rebuildTable() {
 	if v.table.Cursor() < 0 && len(v.table.Rows()) > 0 {
 		v.table.SetCursor(0)
 	}
+	v.syncTableFocus()
 }
 
 func columnLayoutKey(m viewMode) int {
@@ -259,10 +250,16 @@ func tableInterior(termWidth, ncols int) int {
 }
 
 // tableViewportHeight computes how many rows the table can use given the
-// current terminal height, accounting for the banner (if visible), the
-// mode-header line, the body box border, the optional toast line, the
-// status bar, and the footer line.
+// current terminal height: what listChrome leaves, minus the activity
+// panel below the table on the home screen.
 func (v *SessionsView) tableViewportHeight() int {
+	return maxInt(5, v.height-v.listChrome()-v.activityRows())
+}
+
+// listChrome is the number of rows around the table: the banner (if
+// visible), the mode-header line, the body box border, the optional toast
+// line, the status bar, and the footer line.
+func (v *SessionsView) listChrome() int {
 	chrome := 6 // mode header + toast + status + footer + safety
 	if v.bannerVisible() {
 		chrome += bannerHeight()
@@ -270,19 +267,8 @@ func (v *SessionsView) tableViewportHeight() int {
 	if v.shouldBoxBody() {
 		chrome += 2 // body box top + bottom border
 	}
-	// Starred panel renders above the body in any listing mode (groups,
-	// detail, trash) as long as the user hasn't hidden it. Each visible
-	// row plus 2 border lines plus possible overflow footer count
-	// against the available viewport height.
-	if v.starredPanelMode() && !v.hideStarred && len(v.starredSessions) > 0 && v.width >= 60 {
-		rows := len(v.starredSessions)
-		if rows > starredVisible {
-			rows = starredVisible + 1 // visible rows + overflow footer
-		}
-		chrome += rows + 2
-	}
 	chrome += len(v.mainPanelLines())
-	return maxInt(5, v.height-chrome)
+	return chrome
 }
 
 func ageOrDash(t time.Time) string {

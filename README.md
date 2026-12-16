@@ -42,6 +42,26 @@ way to resume any of them in a fresh terminal.
 
 - **Live session list** — every transcript under `~/.claude/projects/`, grouped
   by working directory, sortable, with token totals and last-activity age.
+- **Activity panel** — below the project list, the home screen shows what
+  is going on: the sessions that are open, starred or closed in the last
+  three days (configurable), as cards grouped by project, each with its main ticket, its
+  status and for how long (`! needs you 40s`, `◐ working 3m`), its title,
+  its context use and its last activity. Boards appear framed on the
+  right of their project's cards; `B` minimizes them all to squares in
+  their project's colour. Tab moves the focus to the panel; Enter on a
+  card focuses the window of an open session or resumes a closed one.
+  Starred sessions are listed whatever their age, and the first nine
+  carry the number key that resumes them.
+- **Message a board** — `M` in the activity panel opens a box to write one
+  message, over several lines if needed, and sends it to every open
+  session of the board under the cursor (on a session card: its project's
+  board, or that session alone). It goes through the inbox socket that
+  [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging.md)
+  opens in each session (claude 2.1.224 or later), so no window takes the
+  focus. Each Claude reads it as a message from another session: it cannot
+  approve a permission prompt and a `/command` in it arrives as text. A
+  session busy on a turn queues it; one that skips permission prompts
+  holds it until its user approves it.
 - **Live detection** — sessions that are actively being written by a running
   `claude` process are flagged via `/proc/<pid>/comm` + `/proc/<pid>/cwd`.
   Resume / delete / move are refused on live transcripts to avoid corrupting
@@ -100,9 +120,10 @@ way to resume any of them in a fresh terminal.
   the folder under `~/clientes/`. Project names in claudio's lists carry
   the same colour, and `:color` picks it per project or per client.
 - **Boards** — every two minutes claudio saves, per project, the sessions
-  open in claudio windows and the layout of their workspaces. The project
-  list shows them in a panel (`acme-api  open  ws 3  3 sessions`). `b`
-  opens the list: suspend a board to close its windows and end its
+  open in claudio windows and the layout of their workspaces. The activity
+  panel shows each board saved in its window of days as a card under its
+  project (`board acme-api  suspended`, `ws 3 · 3 sessions`). `b`, or Enter
+  on that card, opens the list: suspend a board to close its windows and end its
   sessions, resume it later to reopen them on new, empty workspaces with
   the same layout. A board whose windows went away without a suspend (a
   reboot) stays in the list and resumes the same way. Needs i3.
@@ -188,9 +209,12 @@ After `claudio init` ran:
    directory that has at least one `.jsonl` transcript under it.
 3. `↵` / `l` on a group drills into its sessions. `↵` / `l` on a session
    resumes it in a new terminal window. Esc / `h` goes back.
-4. `:` opens command mode. Try `:rename Yalo` on the cursor's group, or
+4. Tab moves to the activity panel below the projects. The arrows or
+   `hjkl` move between its cards as they sit on screen; `↵` on a card takes
+   you to that session's window, or resumes it when it is closed.
+5. `:` opens command mode. Try `:rename Yalo` on the cursor's group, or
    `:group create Clientes`. Tab autocompletes group names.
-5. `?` opens a help card with every command and keybinding.
+6. `?` opens a help card with every command and keybinding.
 
 If your Pro/Max statusline gauges aren't showing in the Claude banner box,
 check `claudio statusline status` — it should report the hook as installed and
@@ -206,6 +230,8 @@ verbatim.
 | `:q`, `:quit`, `:exit` | Quit claudio |
 | `:rename <name>` | Cosmetic rename of the cursor's project group |
 | `:rename ""` | Clear the override and revert to the auto-detected name |
+| `:activity`, `:act` | Hide or show the activity panel of the home screen |
+| `:activity <time>` | Until claudio exits, list the closed sessions used in that time (`12h`, `3d`, `1w`; a number is days; `0`: none) |
 | `:artifacts`, `:art` | Files Claude wrote or edited in the cursor's session (also `a`) |
 | `:view`, `:v` | Read the conversation of the cursor's session (also `v`) |
 | `:cmd` | Saved commands for the cursor's project; Enter runs one, `e` edits the file |
@@ -238,6 +264,12 @@ verbatim.
 | `↑↓` / `j k` | Navigate rows |
 | `d` | Describe the selected item (full card) |
 | `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save now, `x` forget) |
+| `Tab` | Home screen: move between the project list and the activity panel |
+| `B` | Activity panel: minimize every board to a square, or expand them back |
+| `M` | Activity panel: write one message to every open session of the board (or to the session); `Ctrl+S` sends it |
+| `s` | Star or unstar the session (session list, activity panel) |
+| `1`…`9` | Home screen: resume the starred session with that number |
+| `Shift+1`…`9` | Home screen: unstar the starred session with that number (US layout) |
 | `r` | Refresh |
 | `c` | Create folder (inside `:move` browser) |
 | `:` | Enter command mode |
@@ -292,6 +324,22 @@ To disable notifications or use another notifier (no click then):
 enabled = false
 # command = ["/usr/bin/my-notifier", "--flag"]   # title and body are appended
 ```
+
+The activity panel lists the open sessions, the starred ones and the
+closed ones used recently. Times count from a session's last message and
+read like `90m`, `12h`, `3d`, `1w` or `1d12h`; a bare number is days.
+`:activity <time>` changes `closed_idle` until claudio exits:
+
+```toml
+[activity]
+closed_idle = "3d"     # closed sessions stay this long; "0": none (default "3d")
+open_idle = "7d"       # open sessions with no message for this long leave; "0": never (default)
+show_closed = true     # false: no closed sessions, whatever closed_idle says
+show_starred = true    # false: starred sessions only when open or recent
+```
+
+Open boards are always shown; a suspended or closed board stays while its
+last save is within `closed_idle`.
 
 Run `claudio init` to generate it with sensible defaults. The terminal autodetect
 walks `$CLAUDIO_TERMINAL → $TERM_PROGRAM → $PATH probe` in priority order.
@@ -413,7 +461,7 @@ on its own while it runs (`[boards] autosave`) and keeps them in
   not running; each window takes its old place and size as it appears.
   Sessions that are running already stay where they are.
 - **A suspended or closed board is not overwritten** when sessions of its
-  project are opened by hand: the panel counts them as `(+N open)`. Resume
+  project are opened by hand: its card counts them as `(+N open)`. Resume
   the board to bring the rest back, or `:board save` to make what is open
   the new board.
 

@@ -104,3 +104,17 @@ func TestBuildGroupsOwnedParentStopsAbsorbing(t *testing.T) {
 		t.Fatalf("gamma sessions = %d, want 1", n)
 	}
 }
+
+// With HOME moved elsewhere (scripts/try.sh level 2), the account's own
+// home still stops the walk, so a session started there does not swallow
+// every project below it.
+func TestBuildGroupsStopsAtTheAccountHome(t *testing.T) {
+	sessions := []SessionSummary{
+		sess("/home/u"),
+		sess("/home/u/clients/acme"),
+		sess("/home/u/clients/initech"),
+	}
+	assertPaths(t, BuildGroups(sessions, "/tmp/sandbox/home", nil), "/home/u")
+	assertPaths(t, BuildGroups(sessions, "/tmp/sandbox/home", nil, "/home/u"),
+		"/home/u", "/home/u/clients/acme", "/home/u/clients/initech")
+}

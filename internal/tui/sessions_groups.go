@@ -39,9 +39,16 @@ type displayRow struct {
 }
 
 // CursorGroup returns the group currently under the cursor in groups mode,
-// or nil if the cursor isn't on a group row.
+// or nil if the cursor isn't on a group row. With the focus in the
+// activity panel it is the project of the card under the panel's cursor.
 func (v *SessionsView) CursorGroup() *domain.Group {
 	if v.mode != modeGroups {
+		return nil
+	}
+	if v.activityFocus {
+		if it := v.activityCursor(); it != nil {
+			return findGroup(v.groups, it.project.Path)
+		}
 		return nil
 	}
 	idx := v.table.Cursor()

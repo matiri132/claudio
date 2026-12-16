@@ -40,4 +40,4 @@ claudio  ▸  :sessions  ▸  /home/u/initech-web
 │                                                                                                                                                              │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 2 groups • 3 sessions • 0 live
-[↵/l] resume • [d] describe • [s] star • [1-9 / ⇧1-9] ★ • [esc/h] back • [:] cmd
+[↵/l] resume • [d] describe • [s] star • [esc/h] back • [:] cmd

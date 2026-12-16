@@ -2,8 +2,11 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,6 +23,93 @@ type Config struct {
 	Clients  ClientsConfig  `toml:"clients"`
 	Titles   TitlesConfig   `toml:"titles"`
 	Boards   BoardsConfig   `toml:"boards"`
+	Activity ActivityConfig `toml:"activity"`
+}
+
+// ActivityConfig controls what the activity panel of the home screen
+// lists. Times are spans like "90m", "12h", "3d", "1w" or "1d12h", counted
+// from a session's last message.
+type ActivityConfig struct {
+	// ClosedIdle: a closed session stays in the panel this long after its
+	// last message. "0" lists no closed session. Empty means
+	// DefaultClosedIdle.
+	ClosedIdle string `toml:"closed_idle,omitempty"`
+	// OpenIdle: an open session with no message for this long leaves the
+	// panel. Empty or "0" keeps every open session.
+	OpenIdle string `toml:"open_idle,omitempty"`
+	// ShowClosed lists the closed sessions within ClosedIdle; ShowStarred
+	// lists the starred sessions that are neither open nor recent. Unset
+	// means true.
+	ShowClosed  *bool `toml:"show_closed,omitempty"`
+	ShowStarred *bool `toml:"show_starred,omitempty"`
+}
+
+// DefaultClosedIdle is how long a closed session stays in the activity
+// panel when the config says nothing.
+const DefaultClosedIdle = 3 * 24 * time.Hour
+
+// ClosedFor is how long a closed session stays in the panel; 0 when closed
+// sessions are not listed. A value that does not parse means the default.
+func (a ActivityConfig) ClosedFor() time.Duration {
+	if a.ShowClosed != nil && !*a.ShowClosed {
+		return 0
+	}
+	if strings.TrimSpace(a.ClosedIdle) == "" {
+		return DefaultClosedIdle
+	}
+	d, err := ParseSpan(a.ClosedIdle)
+	if err != nil {
+		return DefaultClosedIdle
+	}
+	return d
+}
+
+// OpenIdleAfter is how long an open session may go without a message
+// before it leaves the panel; 0 keeps them all, as does a value that does
+// not parse.
+func (a ActivityConfig) OpenIdleAfter() time.Duration {
+	d, err := ParseSpan(a.OpenIdle)
+	if err != nil {
+		return 0
+	}
+	return d
+}
+
+// StarredShown reports whether starred sessions are listed whatever their
+// age.
+func (a ActivityConfig) StarredShown() bool {
+	return a.ShowStarred == nil || *a.ShowStarred
+}
+
+var spanPart = regexp.MustCompile(`^(\d+(?:\.\d+)?)(ms|s|m|h|d|w)`)
+
+// ParseSpan reads a span: a Go duration ("90m", "1h30m") that may also use
+// days and weeks ("3d", "1w", "1d12h"). "" and "0" are 0; a bare number is
+// that many days.
+func ParseSpan(s string) (time.Duration, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	switch s {
+	case "", "0", "off", "never":
+		return 0, nil
+	}
+	if n, err := strconv.ParseFloat(s, 64); err == nil && n >= 0 {
+		return time.Duration(n * float64(24*time.Hour)), nil
+	}
+	unit := map[string]time.Duration{
+		"ms": time.Millisecond, "s": time.Second, "m": time.Minute,
+		"h": time.Hour, "d": 24 * time.Hour, "w": 7 * 24 * time.Hour,
+	}
+	var total time.Duration
+	for rest := s; rest != ""; {
+		m := spanPart.FindStringSubmatch(rest)
+		if m == nil {
+			return 0, fmt.Errorf("%q is not a span like 12h, 3d or 1w", s)
+		}
+		n, _ := strconv.ParseFloat(m[1], 64)
+		total += time.Duration(n * float64(unit[m[2]]))
+		rest = rest[len(m[0]):]
+	}
+	return total, nil
 }
 
 // BoardsConfig controls the automatic save of boards (see internal/boards).

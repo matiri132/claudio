@@ -48,6 +48,16 @@ func (a *App) Init() tea.Cmd {
 }
 
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m, ok := msg.(OpenBoardMsg); ok {
+		if boardOpener == nil {
+			a.sessions.Warn("boards are not available in this build")
+			return a, nil
+		}
+		return a, boardOpener(a, m.Board)
+	}
+	if m, ok := msg.(OpenMessageMsg); ok {
+		return a, a.OpenOverlay(newMessageOverlay(m))
+	}
 	if a.commandMode {
 		return a.updateCommand(msg)
 	}
@@ -215,9 +225,6 @@ func (a *App) execCommand(line string) tea.Cmd {
 		return a.cmdGroup(line)
 	case "new", "n":
 		return a.cmdNew(line)
-	case "starred", "stared", "star":
-		a.sessions.ToggleStarredVisible()
-		return nil
 	default:
 		if c := lookupCommand(verb); c != nil {
 			return c.Run(a, restOf(line))
