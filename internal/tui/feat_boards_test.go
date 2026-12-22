@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/boards"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/launch"
@@ -24,9 +25,11 @@ const (
 	init3333 = "33333333-3333-4333-8333-333333333333"
 )
 
-// fakeI3 answers i3-msg like a desktop whose session windows are listed
-// in windows (role → workspace). Closing a window removes it; resuming a
-// session adds it back on the workspace the last layout went to.
+// fakeI3 answers i3-msg like a desktop whose windows are listed in windows
+// (key → workspace): a claudio role is a session window, "claudio" is
+// claudio's own window, and any other key another program's window titled
+// with it. Closing a window removes it; resuming a session adds it back on
+// the workspace the last layout went to.
 type fakeI3 struct {
 	mu      sync.Mutex
 	windows map[string]string
@@ -53,10 +56,11 @@ func (f *fakeI3) tree() string {
 		var nodes []map[string]any
 		for _, r := range roles {
 			id++
-			nodes = append(nodes, map[string]any{
-				"type": "con", "layout": "splith", "percent": 1 / float64(len(roles)), "window": id,
-				"window_properties": map[string]string{"window_role": r},
-			})
+			node := map[string]any{"type": "con", "layout": "splith", "percent": 1 / float64(len(roles)), "window": id, "name": r}
+			if strings.HasPrefix(r, wm.RolePrefix) {
+				node["window_properties"] = map[string]string{"window_role": r}
+			}
+			nodes = append(nodes, node)
 		}
 		workspaces = append(workspaces, map[string]any{"type": "workspace", "name": ws, "layout": "splith", "nodes": nodes})
 	}
@@ -149,7 +153,9 @@ func boardsTest(t *testing.T, windows map[string]string) (*App, *fakeI3, *time.T
 		defer f.mu.Unlock()
 		out := map[string]int{}
 		for role := range f.windows {
-			out[strings.TrimPrefix(role, wm.RolePrefix)] = 1000
+			if id, ok := strings.CutPrefix(role, wm.RolePrefix); ok {
+				out[id] = 1000
+			}
 		}
 		return out, nil
 	}
@@ -169,7 +175,7 @@ func boardsTest(t *testing.T, windows map[string]string) (*App, *fakeI3, *time.T
 func (st *boardsState) reset() {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.list, st.loaded, st.busy, st.lastSave, st.groups, st.outside = nil, false, false, time.Time{}, nil, nil
+	st.list, st.loaded, st.busy, st.lastSave, st.groups = nil, false, false, time.Time{}, nil
 }
 
 // run executes a command and feeds what it returns back to the app,
@@ -215,16 +221,45 @@ func loadBoards(t *testing.T) []boards.Board {
 	return boards.Sorted(list)
 }
 
+// typeCommandRun types a command line and runs what it returns.
+func typeCommandRun(app *App, line string) {
+	press(app, ":")
+	for _, r := range line {
+		if r == ' ' {
+			press(app, "space")
+			continue
+		}
+		press(app, string(r))
+	}
+	pressRun(app, "enter")
+}
+
+// focusBoard puts the activity panel's cursor on the card of the board
+// named name.
+func focusBoard(t *testing.T, app *App, name string) {
+	t.Helper()
+	focusCard(t, app, func(e activity.Entry) bool { return e.Board != nil && e.Board.Name == name })
+}
+
+// A workspace with two sessions and nothing else is an auto board, shown
+// beside each project it touches; with every window closed it stays as
+// closed, and it is dropped once closed for longer than closed_idle.
 func TestBoardsAutosavePanelAndClose(t *testing.T) {
-	app, f, now := boardsTest(t, map[string]string{role(acme1111): "3", role(acme2222): "3", role(init3333): "5: web"})
+	app, f, now := boardsTest(t, map[string]string{
+		role(acme1111): "3", role(init3333): "3",
+		role(acme2222): "5: web", "chromium": "5: web",
+	})
 	refresh(app)
 
 	list := loadBoards(t)
-	if len(list) != 2 || list[0].Name != "acme-api" || len(list[0].Members) != 2 || list[0].State != boards.Open || list[1].Workspaces()[0] != "5: web" {
+	if len(list) != 1 || list[0].Name != "acme-api · ws 3" || list[0].Kind != boards.Auto || len(list[0].Members) != 2 || list[0].State != boards.Open {
 		t.Fatalf("boards after the first save = %+v", list)
 	}
 	if len(list[0].Layouts) != 1 || len(list[0].Layouts[0].Windows()) != 2 {
-		t.Errorf("layout of acme-api = %+v", list[0].Layouts)
+		t.Errorf("layout = %+v", list[0].Layouts)
+	}
+	if view := app.View(); strings.Count(view, "board acme-api · ws 3") != 2 || !strings.Contains(view, "1 board") {
+		t.Errorf("the board is not beside both projects, counted once:\n%s", view)
 	}
 	snapshot(t, app, "boards_panel")
 
@@ -235,17 +270,124 @@ func TestBoardsAutosavePanelAndClose(t *testing.T) {
 		t.Errorf("saved again before the interval: %q", f.calls[n:])
 	}
 
-	// Every window closed by hand; the next save closes both boards and
-	// keeps what they held.
+	// Every window closed by hand: the board is closed and keeps what it
+	// held, still listed.
 	f.windows = map[string]string{}
 	*now = now.Add(3 * time.Minute)
 	refresh(app)
 	list = loadBoards(t)
-	if list[0].State != boards.Closed || len(list[0].Members) != 2 || list[1].State != boards.Closed {
+	if len(list) != 1 || list[0].State != boards.Closed || len(list[0].Members) != 2 {
 		t.Fatalf("boards after closing every window = %+v", list)
 	}
-	if view := app.View(); !strings.Contains(view, "board acme-api") || strings.Count(view, "closed") < 2 {
-		t.Errorf("activity panel does not show the closed boards:\n%s", view)
+	if view := app.View(); !strings.Contains(view, "board acme-api · ws 3") || !strings.Contains(view, "closed") {
+		t.Errorf("activity panel does not show the closed board:\n%s", view)
+	}
+
+	// Four days later (closed_idle is 3d) the auto board is gone.
+	*now = now.Add(4 * 24 * time.Hour)
+	refresh(app)
+	if list = loadBoards(t); len(list) != 0 {
+		t.Fatalf("auto board kept past closed_idle: %+v", list)
+	}
+}
+
+// Two sessions beside a browser are not a board; beside claudio's own
+// window they are. Once a board, other windows joining it are ignored.
+func TestBoardsNeedAWorkspaceOfTheirOwn(t *testing.T) {
+	app, f, now := boardsTest(t, map[string]string{
+		role(acme1111): "3", role(acme2222): "3", "chromium": "3",
+	})
+	refresh(app)
+	if list := loadBoards(t); len(list) != 0 {
+		t.Fatalf("a workspace shared with a browser became a board: %+v", list)
+	}
+	delete(f.windows, "chromium")
+	f.windows["claudio"] = "3"
+	*now = now.Add(3 * time.Minute)
+	refresh(app)
+	list := loadBoards(t)
+	if len(list) != 1 || len(list[0].Members) != 2 {
+		t.Fatalf("claudio's window kept the sessions from being a board: %+v", list)
+	}
+	f.windows["chromium"] = "3"
+	f.windows[role(init3333)] = "3"
+	*now = now.Add(3 * time.Minute)
+	refresh(app)
+	if list = loadBoards(t); len(list) != 1 || list[0].State != boards.Open || len(list[0].Members) != 3 {
+		t.Fatalf("a browser joining the board changed it: %+v", list)
+	}
+}
+
+// [boards] min_sessions = 1 takes a session alone on its workspace as a
+// board; auto_expire = "0" keeps auto boards however long they are closed.
+func TestBoardsConfigurable(t *testing.T) {
+	app, f, now := boardsTest(t, map[string]string{role(acme1111): "3", role(acme2222): "5", "chromium": "5"})
+	app.sessions.cfg.Boards.MinSessions = 1
+	app.sessions.cfg.Boards.AutoExpire = "0"
+	refresh(app)
+	list := loadBoards(t)
+	if len(list) != 1 || list[0].Name != "acme-api · ws 3" || len(list[0].Members) != 1 {
+		t.Fatalf("boards with min_sessions = 1: %+v", list)
+	}
+	f.windows = map[string]string{}
+	*now = now.Add(3 * time.Minute)
+	refresh(app)
+	*now = now.Add(30 * 24 * time.Hour)
+	refresh(app)
+	if list = loadBoards(t); len(list) != 1 || list[0].State != boards.Closed || list[0].IsSaved() {
+		t.Fatalf("auto board with auto_expire = 0 after 30 days closed: %+v", list)
+	}
+	press(app, "b")
+	if v := app.View(); !strings.Contains(v, "never forgotten") {
+		t.Errorf("the board list does not say the auto board stays:\n%s", v)
+	}
+}
+
+// w on a board card saves it: it stays listed with every window closed,
+// past closed_idle; w again lets it go.
+func TestBoardsSave(t *testing.T) {
+	app, f, now := boardsTest(t, map[string]string{role(acme1111): "3", role(acme2222): "3"})
+	refresh(app)
+	focusBoard(t, app, "acme-api · ws 3")
+	pressRun(app, "w")
+	if list := loadBoards(t); len(list) != 1 || !list[0].IsSaved() {
+		t.Fatalf("w did not save the board: %+v", list)
+	}
+	if view := app.View(); !strings.Contains(view, "saved acme-api · ws 3: it stays in the activity panel") || !strings.Contains(view, "◆ saved") {
+		t.Errorf("no confirmation or mark:\n%s", view)
+	}
+	f.windows = map[string]string{}
+	*now = now.Add(10 * 24 * time.Hour)
+	refresh(app)
+	list := loadBoards(t)
+	if len(list) != 1 || list[0].State != boards.Closed {
+		t.Fatalf("saved board after ten days closed: %+v", list)
+	}
+	if view := app.View(); !strings.Contains(view, "board acme-api · ws 3") {
+		t.Errorf("the saved board left the panel:\n%s", view)
+	}
+	focusBoard(t, app, "acme-api · ws 3")
+	pressRun(app, "w")
+	if list := loadBoards(t); list[0].IsSaved() || !strings.Contains(app.View(), "is an auto board again") {
+		t.Fatalf("w again did not unsave: %+v\n%s", list, app.View())
+	}
+}
+
+// :board rename names the board under the cursor and saves it, so the
+// automatic name does not come back.
+func TestBoardsRename(t *testing.T) {
+	app, _, now := boardsTest(t, map[string]string{role(acme1111): "3", role(acme2222): "3"})
+	refresh(app)
+	focusBoard(t, app, "acme-api · ws 3")
+	typeCommandRun(app, "board rename sprint 42")
+	list := loadBoards(t)
+	if len(list) != 1 || list[0].Name != "sprint 42" || !list[0].IsSaved() {
+		t.Fatalf("rename = %+v", list)
+	}
+	*now = now.Add(3 * time.Minute)
+	refresh(app)
+	if list = loadBoards(t); list[0].Name != "sprint 42" {
+		t.Fatalf("the automatic name came back: %+v", list)
 	}
 }
 
@@ -260,7 +402,7 @@ func TestBoardsSuspendAndResume(t *testing.T) {
 	snapshot(t, app, "boards_overlay")
 
 	press(app, "S")
-	if v := app.View(); !strings.Contains(v, "Suspend acme-api? Closes 2 windows") {
+	if v := app.View(); !strings.Contains(v, "Suspend acme-api · ws 3? Closes 2 windows") {
 		t.Fatalf("no confirmation:\n%s", v)
 	}
 	pressRun(app, "y")
@@ -268,10 +410,10 @@ func TestBoardsSuspendAndResume(t *testing.T) {
 		t.Errorf("windows left after suspend: %v", f.windows)
 	}
 	list := loadBoards(t)
-	if list[0].State != boards.Suspended || len(list[0].Members) != 2 {
-		t.Fatalf("board after suspend = %+v", list[0])
+	if list[0].State != boards.Suspended || len(list[0].Members) != 2 || !list[0].IsSaved() {
+		t.Fatalf("board after suspend = %+v, want it suspended and saved", list[0])
 	}
-	if !strings.Contains(app.View(), "suspended acme-api: 2 of 2 windows closed") {
+	if !strings.Contains(app.View(), "suspended acme-api · ws 3: 2 of 2 windows closed, sessions ended; saved") {
 		t.Errorf("no report of the suspend:\n%s", app.View())
 	}
 
@@ -279,15 +421,12 @@ func TestBoardsSuspendAndResume(t *testing.T) {
 	f.windows[role(acme1111)] = "8"
 	*now = now.Add(3 * time.Minute)
 	refresh(app)
-	if got := loadBoards(t)[0]; got.State != boards.Suspended || len(got.Members) != 2 {
+	if got := loadBoards(t); len(got) != 1 || got[0].State != boards.Suspended || len(got[0].Members) != 2 {
 		t.Fatalf("suspended board changed by a save: %+v", got)
-	}
-	if !strings.Contains(app.View(), "1 window of this project open outside the board") {
-		t.Errorf("window outside the board not shown:\n%s", app.View())
 	}
 
 	// Resume opens only the session that is not running, on a new
-	// workspace with the saved layout.
+	// workspace named after the board's project, with the saved layout.
 	f.calls = nil
 	pressRun(app, "enter")
 	if len(f.spawned) != 1 || f.spawned[0].SessionID != acme2222 || f.spawned[0].Cwd == "" {
@@ -317,11 +456,11 @@ func TestBoardsSkipAFailedLoad(t *testing.T) {
 }
 
 func TestBoardsSuspendIsOffAtTryLevels(t *testing.T) {
-	app, f, _ := boardsTest(t, map[string]string{role(acme1111): "3"})
+	app, f, _ := boardsTest(t, map[string]string{role(acme1111): "3", role(acme2222): "3"})
 	refresh(app)
 	t.Setenv("CLAUDIO_TRY_LEVEL", "2")
-	run(app, suspendBoardCmd(app.Config(), loadBoards(t)[0].Project))
-	if len(f.windows) != 1 || !strings.Contains(app.View(), "suspend is off at try level 2") {
+	run(app, suspendBoardCmd(app.Config(), loadBoards(t)[0].ID))
+	if len(f.windows) != 2 || !strings.Contains(app.View(), "suspend is off at try level 2") {
 		t.Errorf("suspend ran at try level 2: windows %v\n%s", f.windows, app.View())
 	}
 }
@@ -330,7 +469,7 @@ func TestBoardCommandsNeedABoard(t *testing.T) {
 	app, _, _ := boardsTest(t, map[string]string{})
 	refresh(app)
 	typeCommand(app, "board suspend")
-	if v := app.View(); !strings.Contains(v, "no board for") || app.Overlay() != nil {
+	if v := app.View(); !strings.Contains(v, "no board holds sessions of") || app.Overlay() != nil {
 		t.Errorf(":board suspend without a board:\n%s", v)
 	}
 	typeCommand(app, "board resume nosuch")
@@ -344,10 +483,10 @@ func TestBoardCommandsNeedABoard(t *testing.T) {
 }
 
 func TestBoardsForget(t *testing.T) {
-	app, _, _ := boardsTest(t, map[string]string{role(init3333): "5"})
+	app, _, _ := boardsTest(t, map[string]string{role(acme1111): "5", role(acme2222): "5"})
 	refresh(app)
-	typeCommand(app, "board forget initech-web")
-	if v := app.View(); !strings.Contains(v, "Forget the board of initech-web?") {
+	typeCommand(app, "board forget acme-api · ws 5")
+	if v := app.View(); !strings.Contains(v, "Forget the board acme-api · ws 5?") {
 		t.Fatalf("no confirmation:\n%s", v)
 	}
 	pressRun(app, "y")

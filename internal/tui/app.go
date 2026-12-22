@@ -11,6 +11,7 @@ import (
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/metadata"
 	"github.com/matiri132/claudio/internal/pathutil"
+	"github.com/matiri132/claudio/internal/wm"
 )
 
 type App struct {
@@ -43,17 +44,23 @@ func New(cfg config.Config, meta *metadata.Store) *App {
 	return &App{sessions: NewSessionsView(cfg, meta)}
 }
 
+// Init also titles claudio's terminal, so the boards feature can tell
+// claudio's own window from other windows on a workspace.
 func (a *App) Init() tea.Cmd {
-	return a.sessions.Init()
+	return tea.Batch(tea.SetWindowTitle(wm.HomeTitle), a.sessions.Init())
 }
 
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if m, ok := msg.(OpenBoardMsg); ok {
-		if boardOpener == nil {
+	if m, ok := msg.(BoardMsg); ok {
+		hook := boardHooks.Open
+		if m.Action == "save" {
+			hook = boardHooks.ToggleSaved
+		}
+		if hook == nil {
 			a.sessions.Warn("boards are not available in this build")
 			return a, nil
 		}
-		return a, boardOpener(a, m.Board)
+		return a, hook(a, m.Board)
 	}
 	if m, ok := msg.(OpenMessageMsg); ok {
 		return a, a.OpenOverlay(newMessageOverlay(m))

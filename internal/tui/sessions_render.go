@@ -402,7 +402,11 @@ func (v *SessionsView) HelpLine() string {
 				boards = " • [B] min/max boards"
 			}
 			if it := v.activityCursor(); it != nil && it.entry.Board != nil {
-				return renderHelp("[↵] board list • [M] message its sessions" + boards + " • [b] boards • [tab/esc] projects • [:] cmd • [←↓↑→/hjkl] nav")
+				save := " • [w] save"
+				if it.entry.Board.Saved {
+					save = " • [w] unsave"
+				}
+				return renderHelp("[↵] board list" + save + " • [M] message its sessions" + boards + " • [b] boards • [tab/esc] projects • [:] cmd • [←↓↑→/hjkl] nav")
 			}
 			return renderHelp("[↵] focus / resume • [M] message • [d] describe • [s] star" + boards + " • [1-9] resume ★ • [tab/esc] projects • [:] cmd • [←↓↑→/hjkl] nav")
 		}
@@ -573,6 +577,7 @@ func (v *SessionsView) renderHelpCard() string {
 		labelLine("  Tab", "move between the projects and the activity panel"),
 		labelLine("  B", "activity panel: minimize or expand every board"),
 		labelLine("  M", "activity panel: message every open session of the board (or the session)"),
+		labelLine("  w", "activity panel: save the board under the cursor so it stays listed, or unsave it"),
 		labelLine("  s", "star / unstar session (session list, activity panel)"),
 		labelLine("  1..9", "resume the starred session with that number (home)"),
 		labelLine("  Shift+1..9", "unstar the starred session with that number (US layout)"),

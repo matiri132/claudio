@@ -20,15 +20,20 @@ const MaxStars = 9
 // Board is a saved board as the panel lists it. The boards feature fills
 // it; this package only needs to know where it belongs and how recent it is.
 type Board struct {
+	// ID identifies the board for the feature that lists it.
+	ID       string
 	Name     string
 	Projects []string // folders of the projects its sessions belong to
 	Sessions int
 	// SessionIDs are its sessions at the last save; M sends a message to
 	// those still open.
 	SessionIDs []string
-	SavedAt    time.Time
-	State      string    // "open", "suspended", "closed", or "" when the feature has none
-	Since      time.Time // when it entered State; shown instead of SavedAt when not open
+	// Saved: the user kept the board, so the panel lists it whatever its
+	// age.
+	Saved   bool
+	SavedAt time.Time
+	State   string    // "open", "suspended", "closed", or "" when the feature has none
+	Since   time.Time // when it entered State; shown instead of SavedAt when not open
 	// Workspaces hold its windows, as the window manager names them
 	// ("3: api"); the minimized board shows their numbers.
 	Workspaces []string
@@ -64,9 +69,9 @@ type Project struct {
 // Options are the inputs besides the loaded projects.
 type Options struct {
 	Now time.Time
-	// ClosedFor keeps a closed session this long after its last message,
-	// and a board that is not open this long after its last save; 0 lists
-	// none of them.
+	// ClosedFor keeps a closed session this long after its last message;
+	// 0 lists none. Boards are all listed: the boards feature forgets the
+	// old ones.
 	ClosedFor time.Duration
 	// OpenIdle drops an open session after this long without a message;
 	// 0 keeps them all.
@@ -88,15 +93,6 @@ func (o Options) shows(s domain.SessionSummary, starred bool) bool {
 		return o.OpenIdle <= 0 || idle <= o.OpenIdle
 	}
 	return o.ClosedFor > 0 && idle <= o.ClosedFor
-}
-
-// showsBoard reports whether the panel lists a board: an open one always,
-// another while its last save is within ClosedFor.
-func (o Options) showsBoard(b Board) bool {
-	if b.State == "open" {
-		return true
-	}
-	return o.ClosedFor > 0 && o.Now.Sub(b.SavedAt) <= o.ClosedFor
 }
 
 // Open reports whether a session has a running claude.
@@ -147,9 +143,6 @@ func Build(groups []domain.Group, o Options) []Project {
 	sort.SliceStable(boards, func(i, j int) bool { return boards[i].SavedAt.After(boards[j].SavedAt) })
 	for bi := range boards {
 		b := &boards[bi]
-		if !o.showsBoard(*b) {
-			continue
-		}
 		seen := map[string]bool{}
 		for _, path := range b.Projects {
 			if seen[path] {
@@ -201,8 +194,12 @@ func Count(projects []Project) Counts {
 	for _, p := range projects {
 		for _, e := range p.Entries {
 			if e.Board != nil {
-				if !boards[e.Board.Name] {
-					boards[e.Board.Name] = true
+				key := e.Board.ID
+				if key == "" {
+					key = e.Board.Name
+				}
+				if !boards[key] {
+					boards[key] = true
 					c.Boards++
 				}
 				continue

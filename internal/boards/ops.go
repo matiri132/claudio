@@ -9,8 +9,8 @@ import (
 	"github.com/matiri132/claudio/internal/wm"
 )
 
-// ErrNoWindowList means the window manager cannot list claudio's windows,
-// so there is nothing to build boards from.
+// ErrNoWindowList means the window manager cannot list workspaces with
+// their windows, so there is nothing to build boards from.
 var ErrNoWindowList = errors.New("boards need a window manager that can list windows by role (i3)")
 
 // Session is what Observe needs to know about the session of a window.
@@ -21,55 +21,56 @@ type Session struct {
 	Title   string
 }
 
-// Observe reads the screen: every window claudio opened for a session,
-// grouped by the project of that session, with the layout of every
-// workspace that holds them. lookup tells the project of a session id;
-// windows of sessions it does not know are left out (a new session with
-// no transcript yet, or a session in the trash).
+// Observe reads the screen: every workspace that holds a window claudio
+// opened for a session, with those sessions, how many other windows share
+// the workspace, and the layout of the sessions. lookup tells the project
+// of a session id; windows of sessions it does not know (a new session
+// with no transcript yet, or one in the trash) count neither as members
+// nor as other windows.
 func Observe(m wm.Manager, lookup func(id string) (Session, bool)) ([]Seen, error) {
-	lister, ok := m.(wm.WindowLister)
+	lister, ok := m.(wm.WorkspaceLister)
 	if !ok {
 		return nil, ErrNoWindowList
 	}
-	placements, err := lister.Windows()
+	workspaces, err := lister.Workspaces()
 	if err != nil {
 		return nil, err
 	}
-	byProject := map[string]*Seen{}
+	var out []Seen
+	var windows []wm.WindowID
 	member := map[string]bool{}
-	for _, p := range placements {
-		id := p.SessionID()
-		s, ok := lookup(id)
-		if !ok || member[id] {
-			continue
+	for _, w := range workspaces {
+		s := Seen{Workspace: w.Name, Others: w.Others}
+		for _, p := range w.Sessions {
+			id := p.SessionID()
+			sess, ok := lookup(id)
+			if !ok || member[id] {
+				continue
+			}
+			member[id] = true
+			s.Members = append(s.Members, Member{ID: id, Cwd: sess.Cwd, Title: sess.Title, Workspace: w.Name,
+				Project: sess.Project, ProjectName: sess.Name})
+			windows = append(windows, p.Window)
 		}
-		member[id] = true
-		seen := byProject[s.Project]
-		if seen == nil {
-			seen = &Seen{Project: s.Project, Name: s.Name}
-			byProject[s.Project] = seen
+		if len(s.Members) > 0 {
+			out = append(out, s)
 		}
-		seen.Members = append(seen.Members, Member{ID: id, Cwd: s.Cwd, Title: s.Title, Workspace: p.Workspace})
 	}
-	out := make([]Seen, 0, len(byProject))
-	for _, s := range byProject {
-		out = append(out, *s)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Project < out[j].Project })
 	lm, ok := m.(wm.LayoutManager)
-	if !ok {
+	if !ok || len(windows) == 0 {
 		return out, nil
 	}
+	layouts, err := lm.Snapshot(windows)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
-		var windows []wm.WindowID
-		for _, mb := range out[i].Members {
-			windows = append(windows, mb.Window())
+		for _, l := range layouts {
+			if l.Workspace == out[i].Workspace {
+				l := l
+				out[i].Layout = &l
+			}
 		}
-		layouts, err := lm.Snapshot(windows)
-		if err != nil {
-			return nil, err
-		}
-		out[i].Layouts = layouts
 	}
 	return out, nil
 }
@@ -216,7 +217,7 @@ func Resume(d Deps, b Board) (ResumeResult, error) {
 			if !ok {
 				continue
 			}
-			ws, err := lm.Restore(kept, b.Name)
+			ws, err := lm.Restore(kept, b.Label())
 			if err != nil {
 				if r.LayoutErr == nil {
 					r.LayoutErr = err
@@ -226,7 +227,7 @@ func Resume(d Deps, b Board) (ResumeResult, error) {
 			r.Workspaces = append(r.Workspaces, ws)
 		}
 		if len(r.Workspaces) == 0 {
-			if ws, err := lm.Restore(sideBySide(opening), b.Name); err == nil {
+			if ws, err := lm.Restore(sideBySide(opening), b.Label()); err == nil {
 				r.Workspaces = append(r.Workspaces, ws)
 			} else if r.LayoutErr == nil {
 				r.LayoutErr = err

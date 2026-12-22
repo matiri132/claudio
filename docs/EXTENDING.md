@@ -65,19 +65,20 @@ must leave a session untouched when it has nothing to add.
 
 ```go
 func init() {
-    RegisterBoards(
-        func() ([]activity.Board, error) { /* every saved board */ },
-        func(a *App, b activity.Board) tea.Cmd { /* open the board */ },
-    )
+    RegisterBoards(BoardHooks{
+        List:        func() ([]activity.Board, error) { /* every board */ },
+        Open:        func(a *App, b activity.Board) tea.Cmd { /* Enter on a card */ },
+        ToggleSaved: func(a *App, b activity.Board) tea.Cmd { /* w on a card */ },
+    })
 }
 ```
 
-The activity panel of the home screen lists the boards saved within its
-window of days, as a card under each project in `Board.Projects`, with
-`State` and `Note` on it. The list function runs on every refresh and
-whenever a feature returns `PanelsChangedMsg{}`, so it reads state kept in
-memory; return every board and let the panel filter by `SavedAt`. Enter on
-a board card calls the open function. The boards feature
+The activity panel of the home screen lists every board it gets, as a card
+beside each project in `Board.Projects`, with `State`, `Saved` and `Note` on it; the
+title counts each `ID` once. `List` runs on every refresh, whenever a
+feature returns `PanelsChangedMsg{}` and after every `ResultMsg`, so it
+reads state kept in memory. The feature forgets old boards itself.
+`Board.SessionIDs` are the sessions `M` writes to. The boards feature
 (`feat_boards.go`) is the one registration today.
 
 ## Reading transcripts — `internal/transcript`

@@ -26,33 +26,41 @@ import (
 
 // ----- boards -----
 
-var (
-	boardLister func() ([]activity.Board, error)
-	boardOpener func(a *App, b activity.Board) tea.Cmd
-)
-
-// RegisterBoards connects the panel to the saved boards. list returns
-// every saved board; the panel keeps those saved within its window of
-// days. It runs on every refresh and whenever a feature returns
-// PanelsChangedMsg, so it must only read state kept in memory. open runs
-// when the user presses Enter on a board card. Without a registration the
-// panel lists sessions only.
-func RegisterBoards(list func() ([]activity.Board, error), open func(a *App, b activity.Board) tea.Cmd) {
-	boardLister = list
-	boardOpener = open
+// BoardHooks connect the panel to the boards feature.
+type BoardHooks struct {
+	// List returns every board, and the panel shows them all: the
+	// feature forgets the old ones. It runs on every refresh, whenever a
+	// feature returns PanelsChangedMsg and after every ResultMsg, so it
+	// must only read state kept in memory.
+	List func() ([]activity.Board, error)
+	// Open runs when the user presses Enter on a board card.
+	Open func(a *App, b activity.Board) tea.Cmd
+	// ToggleSaved runs when the user presses w on a board card: it saves
+	// the board, or lets a saved one go back to auto.
+	ToggleSaved func(a *App, b activity.Board) tea.Cmd
 }
 
-// listBoards lists the saved boards, or none when no feature provides them.
+var boardHooks BoardHooks
+
+// RegisterBoards connects the panel to the boards. Without a registration
+// the panel lists sessions only.
+func RegisterBoards(h BoardHooks) { boardHooks = h }
+
+// listBoards lists the boards, or none when no feature provides them.
 func listBoards() ([]activity.Board, error) {
-	if boardLister == nil {
+	if boardHooks.List == nil {
 		return nil, nil
 	}
-	return boardLister()
+	return boardHooks.List()
 }
 
-// OpenBoardMsg asks the boards feature to open a board. The panel cannot
-// reach the App, so it returns this message and the App dispatches it.
-type OpenBoardMsg struct{ Board activity.Board }
+// BoardMsg asks the boards feature to act on a board: "open" or "save".
+// The panel cannot reach the App, so it returns this message and the App
+// dispatches it.
+type BoardMsg struct {
+	Board  activity.Board
+	Action string
+}
 
 // ----- state -----
 
@@ -261,6 +269,16 @@ func (v *SessionsView) handleActivityKey(k tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	case "M":
 		return v.messageTarget(), true
+	case "w":
+		if it := v.activityCursor(); it != nil {
+			if it.entry.Board == nil {
+				v.Info("w saves a board: move to its card")
+				return nil, true
+			}
+			b := *it.entry.Board
+			return func() tea.Msg { return BoardMsg{Board: b, Action: "save"} }, true
+		}
+		return nil, true
 	case "backspace":
 		return nil, true
 	}
@@ -366,7 +384,7 @@ func (v *SessionsView) openActivityItem() tea.Cmd {
 	}
 	if it.entry.Board != nil {
 		b := *it.entry.Board
-		return func() tea.Msg { return OpenBoardMsg{Board: b} }
+		return func() tea.Msg { return BoardMsg{Board: b, Action: "open"} }
 	}
 	return v.openSession(*it.entry.Session)
 }
@@ -490,7 +508,11 @@ func (v *SessionsView) activityRows() int {
 	shared := v.height - v.listChrome() // the list's rows plus the panel
 	room := max(shared/2, shared-max(len(v.displayRows), activityMinList))
 	h := min(3+v.activityContentLines(), room)
-	if h < activityMinPanel {
+	need := activityMinPanel
+	if len(v.activityProjects) == 0 {
+		need = 4 // borders, title and the line that says the panel is empty
+	}
+	if h < need {
 		return 0
 	}
 	return h
@@ -707,7 +729,7 @@ func boardBox(b *activity.Board, color string, w int, selected bool) []string {
 		when = b.State + " " + ageSince(b.Since) + " ago"
 	}
 	in := w - 4 // borders and a space on each side
-	body1 := spread(l1, boardStateText(b.State), in)
+	body1 := spread(l1, boardStateText(b.State)+" · "+boardKindText(b), in)
 	body2 := spread(faintStyle.Render(note), faintStyle.Render(when), in)
 	if color == "" {
 		color = "240"
@@ -728,9 +750,12 @@ func boardBox(b *activity.Board, color string, w int, selected bool) []string {
 }
 
 // boardSquare is a minimized board: two lines in the project's colour, the
-// board mark and state on top and its workspaces below.
+// board mark (◆ when saved) and state on top and its workspaces below.
 func boardSquare(b *activity.Board, color string, w int, selected bool) (string, string) {
 	mark := "▦"
+	if b.Saved {
+		mark += savedGlyph
+	}
 	switch b.State {
 	case "suspended":
 		mark += " ‖"
@@ -827,6 +852,17 @@ func ageSince(t time.Time) string {
 
 // boardStateText colours the state of a board like the state of a
 // session: open in green, suspended in orange, the rest faint.
+// savedGlyph marks a saved board where there is no room for the word.
+const savedGlyph = "◆"
+
+// boardKindText says whether the user saved the board.
+func boardKindText(b *activity.Board) string {
+	if b.Saved {
+		return lipgloss.NewStyle().Bold(true).Render(savedGlyph + " saved")
+	}
+	return faintStyle.Render("auto")
+}
+
 func boardStateText(state string) string {
 	switch state {
 	case "open":

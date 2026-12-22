@@ -17,8 +17,8 @@
 - In the panel, the arrows and `hjkl` move to the nearest card in that
   direction, as the cards sit on screen.
 - `M` in the panel writes one message to every open session of a board,
-  or of the board of the session's project, or to the session alone when
-  its project has none. The box takes several lines (Enter breaks the
+  or of the board that holds the session, or to the session alone when no
+  board does. The box takes several lines (Enter breaks the
   line, `Ctrl+S` sends). The message goes through each session's
   cross-session inbox socket, so no window takes the focus; claude 2.1.224
   or later opens one. Each Claude reads it as a message from another

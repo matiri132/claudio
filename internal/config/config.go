@@ -112,13 +112,51 @@ func ParseSpan(s string) (time.Duration, error) {
 	return total, nil
 }
 
-// BoardsConfig controls the automatic save of boards (see internal/boards).
+// BoardsConfig controls how boards are found and kept (see
+// internal/boards).
 type BoardsConfig struct {
-	// Autosave is how often claudio saves the open sessions of each
-	// project and the layout of their windows while it runs: a Go
-	// duration ("2m", "90s"). "off" turns the automatic save off. Empty
-	// means DefaultAutosave.
+	// Autosave is how often claudio looks at the workspaces and saves the
+	// boards while it runs: a Go duration ("2m", "90s"). "off" turns the
+	// automatic save off. Empty means DefaultAutosave.
 	Autosave string `toml:"autosave,omitempty"`
+	// MinSessions is how many claudio sessions alone on a workspace make
+	// a board. 0 means DefaultMinSessions.
+	MinSessions int `toml:"min_sessions,omitempty"`
+	// AutoExpire: an auto board (one the user did not save) suspended or
+	// closed this long is forgotten, as a span ("3d", "12h"); "0" keeps
+	// them. Empty means DefaultAutoExpire.
+	AutoExpire string `toml:"auto_expire,omitempty"`
+}
+
+// DefaultMinSessions is how many sessions make a board when the config
+// says nothing.
+const DefaultMinSessions = 2
+
+// DefaultAutoExpire is how long an auto board stays suspended or closed
+// before it is forgotten, when the config says nothing.
+const DefaultAutoExpire = 3 * 24 * time.Hour
+
+// MinSessionsForBoard is how many sessions alone on a workspace make a
+// board: MinSessions, or the default when it is unset or below 1.
+func (b BoardsConfig) MinSessionsForBoard() int {
+	if b.MinSessions < 1 {
+		return DefaultMinSessions
+	}
+	return b.MinSessions
+}
+
+// AutoExpireAfter is how long an auto board stays suspended or closed, 0
+// when auto boards are never forgotten. A value that does not parse falls
+// back to the default.
+func (b BoardsConfig) AutoExpireAfter() time.Duration {
+	if strings.TrimSpace(b.AutoExpire) == "" {
+		return DefaultAutoExpire
+	}
+	d, err := ParseSpan(b.AutoExpire)
+	if err != nil {
+		return DefaultAutoExpire
+	}
+	return d
 }
 
 // DefaultAutosave is how often boards are saved when the config says

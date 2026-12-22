@@ -25,12 +25,15 @@ import (
 	"github.com/matiri132/claudio/internal/wm"
 )
 
-// Boards: each project's open sessions and the layout of their windows,
-// saved on their own every few minutes while claudio runs
-// (internal/boards). The activity panel shows them as cards; b opens the
-// board list, where a board is suspended (its windows close and its
-// sessions end) and resumed later on new, empty workspaces with the same
-// layout.
+// Boards: sets of sessions and the layout of their windows
+// (internal/boards). Every few minutes claudio reads the screen: a
+// workspace with [boards] min_sessions claudio sessions or more and
+// nothing else becomes an
+// auto board, and every open board follows its sessions. The activity
+// panel shows them as cards beside each project they touch; w there saves
+// one so it stays listed. b opens the board list, where a board is
+// suspended (its windows close and its sessions end) and resumed later on
+// a new, empty workspace with the same layout.
 
 // boardsState is what the feature knows between refreshes. Background
 // commands and the refresh observer write it; the panel and the board
@@ -42,9 +45,6 @@ type boardsState struct {
 	busy     bool      // an automatic save is running
 	lastSave time.Time // when the last automatic save started
 	groups   []domain.Group
-	// outside counts, per project, the windows on screen at the last
-	// save that its suspended or closed board does not hold.
-	outside map[string]int
 }
 
 var boardsSt = &boardsState{}
@@ -64,13 +64,12 @@ var (
 type boardsView struct {
 	list     []boards.Board
 	sessions map[string]domain.SessionSummary
-	outside  map[string]int
 }
 
 func (st *boardsState) view() boardsView {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	v := boardsView{list: boards.Sorted(st.list), outside: st.outside, sessions: map[string]domain.SessionSummary{}}
+	v := boardsView{list: boards.Sorted(st.list), sessions: map[string]domain.SessionSummary{}}
 	for _, g := range st.groups {
 		for _, s := range g.Sessions {
 			v.sessions[s.ID] = s
@@ -79,25 +78,10 @@ func (st *boardsState) view() boardsView {
 	return v
 }
 
-// setList stores the boards; seen, when not nil, is what the last save
-// found on screen.
-func (st *boardsState) setList(list []boards.Board, seen []boards.Seen) {
+func (st *boardsState) setList(list []boards.Board) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.list, st.loaded = list, true
-	if seen == nil {
-		return
-	}
-	onScreen := map[string]int{}
-	for _, s := range seen {
-		onScreen[s.Project] = len(s.Members)
-	}
-	st.outside = map[string]int{}
-	for _, b := range list {
-		if b.Frozen() && onScreen[b.Project] > 0 {
-			st.outside[b.Project] = onScreen[b.Project]
-		}
-	}
 }
 
 func (st *boardsState) currentGroups() []domain.Group {
@@ -126,21 +110,21 @@ func (st *boardsState) observe(cfg config.Config, groups []domain.Group) tea.Cmd
 	st.mu.Unlock()
 	switch {
 	case due:
-		return st.autosaveCmd(groups)
+		return st.autosaveCmd(cfg, groups)
 	case load:
 		return func() tea.Msg {
 			list, err := boards.Load()
 			if err != nil {
 				return ResultMsg{Warn: "boards: " + err.Error()}
 			}
-			st.setList(list, nil)
+			st.setList(list)
 			return PanelsChangedMsg{}
 		}
 	}
 	return nil
 }
 
-func (st *boardsState) autosaveCmd(groups []domain.Group) tea.Cmd {
+func (st *boardsState) autosaveCmd(cfg config.Config, groups []domain.Group) tea.Cmd {
 	return func() tea.Msg {
 		defer func() {
 			st.mu.Lock()
@@ -155,17 +139,23 @@ func (st *boardsState) autosaveCmd(groups []domain.Group) tea.Cmd {
 			if lerr != nil {
 				return ResultMsg{Warn: "boards: " + lerr.Error()}
 			}
-			st.setList(list, nil)
+			st.setList(list)
 			return PanelsChangedMsg{}
 		}
-		now := boardsNow()
-		list, err := boards.Update(func(b []boards.Board) []boards.Board { return boards.Reconcile(b, seen, now) })
+		now, pol := boardsNow(), boardsPolicy(cfg)
+		list, err := boards.Update(func(b []boards.Board) []boards.Board { return boards.Reconcile(b, seen, now, pol) })
 		if err != nil {
 			return ResultMsg{Warn: "boards not saved: " + err.Error()}
 		}
-		st.setList(list, seen)
+		st.setList(list)
 		return PanelsChangedMsg{}
 	}
+}
+
+// boardsPolicy is what [boards] in the config says about finding and
+// forgetting boards.
+func boardsPolicy(cfg config.Config) boards.Policy {
+	return boards.Policy{MinSessions: cfg.Boards.MinSessionsForBoard(), KeepAuto: cfg.Boards.AutoExpireAfter()}
 }
 
 // sessionLookup tells boards.Observe the project of each session.
@@ -228,10 +218,11 @@ func boardsDeps(cfg config.Config, m wm.Manager, name string) boards.Deps {
 	}
 }
 
-// suspendBoardCmd saves what is on screen for the project, marks its board
+// suspendBoardCmd takes what is on the board's workspace, marks the board
 // suspended so no automatic save touches it, closes its windows and waits
-// for its sessions to end.
-func suspendBoardCmd(cfg config.Config, project string) tea.Cmd {
+// for its sessions to end. An auto board is saved too: suspending says the
+// user means to come back to it, so it must not be forgotten meanwhile.
+func suspendBoardCmd(cfg config.Config, id string) tea.Cmd {
 	groups := boardsSt.currentGroups()
 	return func() tea.Msg {
 		// make try levels 1 and 2 promise that real data is only read, but
@@ -244,57 +235,70 @@ func suspendBoardCmd(cfg config.Config, project string) tea.Cmd {
 		if err != nil {
 			return ResultMsg{Err: "cannot suspend: " + err.Error()}
 		}
-		now := boardsNow()
+		now, pol := boardsNow(), boardsPolicy(cfg)
 		var board boards.Board
 		var refuse string
+		var saved bool
 		list, err := boards.Update(func(list []boards.Board) []boards.Board {
-			if b, ok := boards.Find(list, project); ok && b.Frozen() {
+			b, ok := boards.Find(list, id)
+			switch {
+			case !ok:
+				refuse = "that board is gone"
+				return list
+			case b.Frozen():
 				refuse = b.Name + " is " + string(b.State) + " already"
 				return list
 			}
-			for _, s := range seen {
-				if s.Project == project {
-					list = boards.SaveNow(list, s, now)
-				}
-			}
-			b, ok := boards.Find(list, project)
-			if !ok || b.State != boards.Open {
-				refuse = "no session of " + pathutil.FriendlyName(project) + " has a claudio window open"
+			name := b.Name
+			list = boards.Reconcile(list, seen, now, pol)
+			if b, ok = boards.Find(list, id); !ok || b.State != boards.Open || len(b.Members) == 0 {
+				refuse = "no window of " + name + " is open"
 				return list
 			}
-			board = b
-			return boards.SetState(list, project, boards.Suspended, now)
+			board, saved = b, !b.IsSaved()
+			if saved {
+				list = boards.SetKind(list, id, boards.Saved)
+			}
+			return boards.SetState(list, id, boards.Suspended, now)
 		})
 		if err != nil {
 			return ResultMsg{Err: "boards: " + err.Error()}
 		}
-		boardsSt.setList(list, nil)
+		boardsSt.setList(list)
 		if refuse != "" {
 			return ResultMsg{Warn: refuse}
 		}
-		r, _ := boards.Suspend(boardsDeps(cfg, m, board.Name), board)
+		r, _ := boards.Suspend(boardsDeps(cfg, m, board.Label()), board)
 		msg := fmt.Sprintf("suspended %s: %d of %d windows closed", board.Name, r.Closed, len(board.Members))
 		if len(r.Running) > 0 {
-			return ResultMsg{Warn: msg + fmt.Sprintf("; %d sessions still running (%s)", len(r.Running), shortIDs(r.Running)), Reload: true}
+			msg += fmt.Sprintf("; %d sessions still running (%s)", len(r.Running), shortIDs(r.Running))
+		} else {
+			msg += ", sessions ended"
 		}
-		return ResultMsg{Info: msg + ", sessions ended", Reload: true}
+		if saved {
+			msg += "; saved, so it is kept until you resume or forget it"
+		}
+		if len(r.Running) > 0 {
+			return ResultMsg{Warn: msg, Reload: true}
+		}
+		return ResultMsg{Info: msg, Reload: true}
 	}
 }
 
-// resumeBoardCmd opens the board's sessions that are not running on new,
-// empty workspaces with the saved layout.
-func resumeBoardCmd(cfg config.Config, project string) tea.Cmd {
+// resumeBoardCmd opens the board's sessions that are not running on a new,
+// empty workspace with the saved layout.
+func resumeBoardCmd(cfg config.Config, id string) tea.Cmd {
 	return func() tea.Msg {
 		list, err := boards.Load()
 		if err != nil {
 			return ResultMsg{Err: "boards: " + err.Error()}
 		}
-		b, ok := boards.Find(list, project)
+		b, ok := boards.Find(list, id)
 		if !ok {
-			return ResultMsg{Warn: "no board for " + pathutil.FriendlyName(project)}
+			return ResultMsg{Warn: "that board is gone"}
 		}
 		m := wm.Detect(focusEnv())
-		r, err := boards.Resume(boardsDeps(cfg, m, b.Name), b)
+		r, err := boards.Resume(boardsDeps(cfg, m, b.Label()), b)
 		if err != nil {
 			return ResultMsg{Err: "cannot resume " + b.Name + ": " + err.Error()}
 		}
@@ -306,9 +310,9 @@ func resumeBoardCmd(cfg config.Config, project string) tea.Cmd {
 		}
 		now := boardsNow()
 		if list, err = boards.Update(func(l []boards.Board) []boards.Board {
-			return boards.SetState(l, project, boards.Open, now)
+			return boards.SetState(l, id, boards.Open, now)
 		}); err == nil {
-			boardsSt.setList(list, nil)
+			boardsSt.setList(list)
 		}
 		where := "where the window manager puts them"
 		if len(r.Workspaces) > 0 {
@@ -330,39 +334,82 @@ func resumeBoardCmd(cfg config.Config, project string) tea.Cmd {
 	}
 }
 
-// saveBoardCmd replaces the project's board with what is on screen now,
-// suspended or closed boards included.
-func saveBoardCmd(project string) tea.Cmd {
-	groups := boardsSt.currentGroups()
+// setKindCmd saves the board, or lets a saved one go back to auto.
+func setKindCmd(cfg config.Config, id string, kind boards.Kind) tea.Cmd {
 	return func() tea.Msg {
-		seen, err := boards.Observe(wm.Detect(focusEnv()), sessionLookup(groups))
-		if err != nil {
-			return ResultMsg{Err: "cannot save: " + err.Error()}
-		}
-		for _, s := range seen {
-			if s.Project != project {
-				continue
+		var b boards.Board
+		var ok bool
+		list, err := boards.Update(func(l []boards.Board) []boards.Board {
+			if b, ok = boards.Find(l, id); !ok {
+				return l
 			}
-			now := boardsNow()
-			list, err := boards.Update(func(l []boards.Board) []boards.Board { return boards.SaveNow(l, s, now) })
-			if err != nil {
-				return ResultMsg{Err: "boards: " + err.Error()}
-			}
-			boardsSt.setList(list, seen)
-			return ResultMsg{Info: fmt.Sprintf("saved %s: %d sessions on %s", s.Name, len(s.Members), wsList(boards.Board{Members: s.Members}))}
-		}
-		return ResultMsg{Warn: "nothing to save: no session of " + pathutil.FriendlyName(project) + " has a claudio window open"}
-	}
-}
-
-func deleteBoardCmd(project string) tea.Cmd {
-	return func() tea.Msg {
-		list, err := boards.Update(func(l []boards.Board) []boards.Board { return boards.Delete(l, project) })
+			return boards.SetKind(l, id, kind)
+		})
 		if err != nil {
 			return ResultMsg{Err: "boards: " + err.Error()}
 		}
-		boardsSt.setList(list, nil)
-		return ResultMsg{Info: "board of " + pathutil.FriendlyName(project) + " forgotten; its sessions are untouched"}
+		boardsSt.setList(list)
+		switch {
+		case !ok:
+			return ResultMsg{Warn: "that board is gone"}
+		case kind == boards.Saved:
+			return ResultMsg{Info: "saved " + b.Name + ": it stays in the activity panel until you forget it (x in the board list)"}
+		}
+		return ResultMsg{Info: b.Name + " is an auto board again: " + autoFate(cfg)}
+	}
+}
+
+// toggleSavedCmd is w on a board: save it, or let a saved one go.
+func toggleSavedCmd(cfg config.Config, id string) tea.Cmd {
+	b, ok := boards.Find(boardsSt.view().list, id)
+	if ok && b.IsSaved() {
+		return setKindCmd(cfg, id, boards.Auto)
+	}
+	return setKindCmd(cfg, id, boards.Saved)
+}
+
+func renameBoardCmd(id, name string) tea.Cmd {
+	name = strings.TrimSpace(name)
+	return func() tea.Msg {
+		var old boards.Board
+		var refuse string
+		list, err := boards.Update(func(l []boards.Board) []boards.Board {
+			b, ok := boards.Find(l, id)
+			if !ok {
+				refuse = "that board is gone"
+				return l
+			}
+			if other, taken := boards.FindByName(l, name); taken && other.ID != id {
+				refuse = "another board is named " + other.Name
+				return l
+			}
+			old = b
+			return boards.Rename(l, id, name)
+		})
+		if err != nil {
+			return ResultMsg{Err: "boards: " + err.Error()}
+		}
+		boardsSt.setList(list)
+		if refuse != "" {
+			return ResultMsg{Warn: refuse}
+		}
+		msg := "renamed " + old.Name + " to " + name
+		if !old.IsSaved() {
+			msg += " and saved it, so the name stays"
+		}
+		return ResultMsg{Info: msg}
+	}
+}
+
+func deleteBoardCmd(id string) tea.Cmd {
+	return func() tea.Msg {
+		b, _ := boards.Find(boardsSt.view().list, id)
+		list, err := boards.Update(func(l []boards.Board) []boards.Board { return boards.Delete(l, id) })
+		if err != nil {
+			return ResultMsg{Err: "boards: " + err.Error()}
+		}
+		boardsSt.setList(list)
+		return ResultMsg{Info: "board " + b.Name + " forgotten; its sessions are untouched"}
 	}
 }
 
@@ -416,25 +463,35 @@ func boardGlyph(st boards.State) string {
 	return boardFaint.Render(boardClosedGlyph)
 }
 
-// boardRow is one board on one line: state, name, where its windows are,
-// how many sessions, and since when.
-func boardRow(b boards.Board, outside, width int) string {
+// kindText is how the list and the cards name a board's kind.
+func kindText(b boards.Board) string {
+	if b.IsSaved() {
+		return "saved"
+	}
+	return "auto"
+}
+
+// boardRow is one board on one line: state, name, kind, where its windows
+// are, how many sessions, and since when.
+func boardRow(b boards.Board, width int) string {
 	when := boardsNow().Sub(b.Since)
 	age := string(b.State) + " " + humanAge(when) + " ago"
 	if b.State == boards.Open {
 		age = "saved " + humanAge(boardsNow().Sub(b.SavedAt)) + " ago"
 	}
 	count := plural(len(b.Members), "session", "sessions")
-	if outside > 0 {
-		count += fmt.Sprintf(" (+%d open)", outside)
-	}
-	const nameW, stateW, wsW, countW = 18, 10, 14, 20
-	fixed := 2 + stateW + wsW + countW
+	const nameW, stateW, kindW, wsW, countW = 22, 10, 6, 14, 12
+	fixed := 2 + stateW + kindW + wsW + countW
 	name := ansi.Truncate(b.Name, maxInt(4, minInt(nameW, width-fixed-len(age)-1)), "…")
-	left := fmt.Sprintf("%s %s %s %s %s",
+	kind := boardFaint.Render(kindText(b))
+	if b.IsSaved() {
+		kind = boardTitleStyle.Render(kindText(b))
+	}
+	left := fmt.Sprintf("%s %s %s %s %s %s",
 		boardGlyph(b.State),
 		padRightVisual(name, nameW),
 		padRightVisual(string(b.State), stateW),
+		padRightVisual(kind, kindW),
 		padRightVisual(ansi.Truncate(wsList(b), wsW-1, "…"), wsW),
 		padRightVisual(count, countW))
 	gap := width - lipgloss.Width(left) - lipgloss.Width(age)
@@ -452,24 +509,23 @@ func minInt(a, b int) int {
 }
 
 // activityBoards lists the boards for the activity panel of the home
-// screen, one card under each board's project. Enter on a card opens the
-// board list on that board. It reads the boards kept in memory.
+// screen: a card beside each project the board touches. It reads the
+// boards kept in memory.
 func activityBoards() ([]activity.Board, error) {
 	v := boardsSt.view()
 	out := make([]activity.Board, 0, len(v.list))
 	for _, b := range v.list {
 		note := plural(len(b.Members), "session", "sessions")
-		if n := v.outside[b.Project]; n > 0 {
-			note += fmt.Sprintf(" (+%d open)", n)
-		}
 		if ws := wsList(b); ws != "" {
 			note = ws + " · " + note
 		}
 		out = append(out, activity.Board{
+			ID:         b.ID,
 			Name:       b.Name,
-			Projects:   []string{b.Project},
+			Projects:   b.Projects(),
 			Sessions:   len(b.Members),
 			SessionIDs: memberIDs(b),
+			Saved:      b.IsSaved(),
 			SavedAt:    b.SavedAt,
 			State:      string(b.State),
 			Since:      b.Since,
@@ -493,35 +549,35 @@ func memberIDs(b boards.Board) []string {
 type boardsOverlay struct {
 	cfg     config.Config
 	cursor  int
-	project string // board under the cursor, kept across refreshes
+	id      string // board under the cursor, kept across refreshes
 	confirm string // "suspend" or "delete" while asking
 }
 
-func newBoardsOverlay(cfg config.Config, project, confirm string) *boardsOverlay {
-	return &boardsOverlay{cfg: cfg, project: project, confirm: confirm}
+func newBoardsOverlay(cfg config.Config, id, confirm string) *boardsOverlay {
+	return &boardsOverlay{cfg: cfg, id: id, confirm: confirm}
 }
 
 func (o *boardsOverlay) Title() string { return ":board" }
 func (o *boardsOverlay) Init() tea.Cmd { return nil }
 
-// current places the cursor on o.project when it is still listed. A
-// question about a board that is gone is dropped, so "y" never lands on
-// the board that took its place.
+// current places the cursor on o.id when it is still listed. A question
+// about a board that is gone is dropped, so "y" never lands on the board
+// that took its place.
 func (o *boardsOverlay) current(list []boards.Board) (boards.Board, bool) {
 	found := false
 	for i, b := range list {
-		if b.Project == o.project {
+		if b.ID == o.id {
 			o.cursor, found = i, true
 		}
 	}
-	if !found && o.project != "" {
+	if !found && o.id != "" {
 		o.confirm = ""
 	}
 	if len(list) == 0 {
 		return boards.Board{}, false
 	}
 	o.cursor = maxInt(0, minInt(o.cursor, len(list)-1))
-	o.project = list[o.cursor].Project
+	o.id = list[o.cursor].ID
 	return list[o.cursor], true
 }
 
@@ -541,9 +597,9 @@ func (o *boardsOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 				return o, nil
 			}
 			if what == "suspend" {
-				return o, suspendBoardCmd(o.cfg, b.Project)
+				return o, suspendBoardCmd(o.cfg, b.ID)
 			}
-			return o, deleteBoardCmd(b.Project)
+			return o, deleteBoardCmd(b.ID)
 		case "n", "esc":
 			o.confirm = ""
 		}
@@ -555,16 +611,16 @@ func (o *boardsOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 	case "j", "down":
 		if o.cursor < len(v.list)-1 {
 			o.cursor++
-			o.project = v.list[o.cursor].Project
+			o.id = v.list[o.cursor].ID
 		}
 	case "k", "up":
 		if o.cursor > 0 {
 			o.cursor--
-			o.project = v.list[o.cursor].Project
+			o.id = v.list[o.cursor].ID
 		}
 	case "enter", "l", "R":
 		if has {
-			return o, resumeBoardCmd(o.cfg, b.Project)
+			return o, resumeBoardCmd(o.cfg, b.ID)
 		}
 	case "S":
 		if has {
@@ -572,7 +628,7 @@ func (o *boardsOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 		}
 	case "w":
 		if has {
-			return o, saveBoardCmd(b.Project)
+			return o, toggleSavedCmd(o.cfg, b.ID)
 		}
 	case "x":
 		if has {
@@ -588,14 +644,14 @@ func (o *boardsOverlay) View(width, height int) string {
 	if !has {
 		every := o.cfg.Boards.AutosaveEvery()
 		if every == 0 {
-			return "\n  No boards. The automatic save is off ([boards] autosave in the config).\n  Open sessions of a project and press w here, or :board save, to save one."
+			return "\n  No boards. The automatic save is off ([boards] autosave in the config),\n  so claudio does not look for them."
 		}
-		return fmt.Sprintf("\n  No boards yet. Every %s claudio saves the sessions each project has open\n  in claudio windows, with the layout of their workspaces.", every)
+		return fmt.Sprintf("\n  No boards yet. Every %s claudio looks at your workspaces: one that holds %s\n  and nothing else becomes a board ([boards] min_sessions).", every, minSessionsText(o.cfg))
 	}
 	inner := maxInt(40, width-4)
 	lines := []string{""}
 	for i, x := range v.list {
-		row := boardRow(x, v.outside[x.Project], inner)
+		row := boardRow(x, inner)
 		if i == o.cursor {
 			row = boardCursorStyle.Render("▸") + " " + row
 		} else {
@@ -603,7 +659,25 @@ func (o *boardsOverlay) View(width, height int) string {
 		}
 		lines = append(lines, row)
 	}
-	lines = append(lines, "", "  "+boardTitleStyle.Render(b.Name)+boardFaint.Render("  "+pathutil.Display(b.Project)))
+	var projects []string
+	names := map[string]string{}
+	for _, m := range b.Members {
+		if m.ProjectName != "" {
+			names[m.Project] = m.ProjectName
+		}
+	}
+	for _, p := range b.Projects() {
+		n := names[p]
+		if n == "" {
+			n = pathutil.FriendlyName(p)
+		}
+		projects = append(projects, n)
+	}
+	about := "  " + kindText(b)
+	if len(projects) > 0 {
+		about += " · " + strings.Join(projects, ", ")
+	}
+	lines = append(lines, "", "  "+boardTitleStyle.Render(b.Name)+boardFaint.Render(about))
 	working := 0
 	for _, m := range b.Members {
 		s, known := v.sessions[m.ID]
@@ -623,10 +697,12 @@ func (o *boardsOverlay) View(width, height int) string {
 		if ws == "" {
 			ws = "—"
 		}
-		lines = append(lines, fmt.Sprintf("    %s %s  %s", glyph, padRightVisual(ansi.Truncate(ws, 12, "…"), 12), ansi.Truncate(title, maxInt(10, inner-20), "…")))
+		project := ansi.Truncate(m.ProjectName, 16, "…")
+		lines = append(lines, fmt.Sprintf("    %s %s  %s  %s", glyph, padRightVisual(ansi.Truncate(ws, 12, "…"), 12),
+			padRightVisual(project, 16), ansi.Truncate(title, maxInt(10, inner-38), "…")))
 	}
-	if n := v.outside[b.Project]; n > 0 {
-		lines = append(lines, "", boardFaint.Render(fmt.Sprintf("  %s of this project open outside the board: resume it to add them, or press w to save what is open as the board.", plural(n, "window", "windows"))))
+	if !b.IsSaved() {
+		lines = append(lines, "", boardFaint.Render("  auto: "+autoFate(o.cfg)+"; w saves it."))
 	}
 	switch o.confirm {
 	case "suspend":
@@ -636,90 +712,142 @@ func (o *boardsOverlay) View(width, height int) string {
 		}
 		lines = append(lines, "", "  "+cardWarn.Render(warn+" [y/n]"))
 	case "delete":
-		lines = append(lines, "", "  "+cardWarn.Render(fmt.Sprintf("Forget the board of %s? Its sessions and windows are not touched. [y/n]", b.Name)))
+		lines = append(lines, "", "  "+cardWarn.Render(fmt.Sprintf("Forget the board %s? Its sessions and windows are not touched. [y/n]", b.Name)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// autoFate says what becomes of an auto board, after [boards] auto_expire.
+func autoFate(cfg config.Config) string {
+	if d := cfg.Boards.AutoExpireAfter(); d > 0 {
+		return "it is forgotten " + spanShort(d) + " after it is closed or suspended"
+	}
+	return "it keeps its automatic name, and is never forgotten ([boards] auto_expire = 0)"
+}
+
+// minSessionsText is "a claudio session" or "2 or more claudio sessions".
+func minSessionsText(cfg config.Config) string {
+	if n := cfg.Boards.MinSessionsForBoard(); n > 1 {
+		return fmt.Sprintf("%d or more claudio sessions", n)
+	}
+	return "a claudio session"
 }
 
 func (o *boardsOverlay) HelpLine() string {
 	if o.confirm != "" {
 		return "[y] yes • [n] no"
 	}
-	return "[↵] resume / focus • [S] suspend • [w] save now • [x] forget • [esc] back"
+	return "[↵] resume / focus • [S] suspend • [w] save / unsave • [x] forget • [esc] back"
 }
 
-// boardTarget is the project a :board command acts on: the board named in
-// rest, else the project under the cursor.
-func boardTarget(a *App, name string) (string, error) {
+// boardTarget is the board a :board command acts on: the one named, else
+// the one under the cursor of the board list or the activity panel, else
+// the one that holds the session under the cursor, else the only board of
+// the project under the cursor.
+func boardTarget(a *App, name string) (boards.Board, error) {
+	list := boardsSt.view().list
 	if name = strings.TrimSpace(name); name != "" {
-		if b, ok := boards.FindByName(boardsSt.view().list, name); ok {
-			return b.Project, nil
+		if b, ok := boards.FindByName(list, name); ok {
+			return b, nil
 		}
-		return "", fmt.Errorf("no board named %q", name)
+		return boards.Board{}, fmt.Errorf("no board named %q", name)
 	}
-	if g := a.Sessions().CursorGroup(); g != nil {
-		return g.Path, nil
+	if o, ok := a.Overlay().(*boardsOverlay); ok {
+		if b, ok := boards.Find(list, o.id); ok {
+			return b, nil
+		}
 	}
-	if s := a.Sessions().CursorSession(); s != nil {
-		for _, g := range boardsSt.currentGroups() {
-			for _, gs := range g.Sessions {
-				if gs.ID == s.ID {
-					return g.Path, nil
-				}
+	v := a.Sessions()
+	if it := v.activityCursor(); it != nil {
+		if it.entry.Board != nil {
+			if b, ok := boards.Find(list, it.entry.Board.ID); ok {
+				return b, nil
+			}
+		}
+		if it.entry.Session != nil {
+			if b, ok := boards.Holding(list, it.entry.Session.ID); ok {
+				return b, nil
 			}
 		}
 	}
-	return "", fmt.Errorf("put the cursor on a project or name the board: :board <verb> <name>")
+	if s := v.CursorSession(); s != nil {
+		if b, ok := boards.Holding(list, s.ID); ok {
+			return b, nil
+		}
+	}
+	if g := v.CursorGroup(); g != nil {
+		var found []boards.Board
+		for _, b := range list {
+			for _, p := range b.Projects() {
+				if p == g.Path {
+					found = append(found, b)
+					break
+				}
+			}
+		}
+		switch len(found) {
+		case 1:
+			return found[0], nil
+		case 0:
+			return boards.Board{}, fmt.Errorf("no board holds sessions of %s", pathutil.FriendlyName(g.Path))
+		}
+		return boards.Board{}, fmt.Errorf("%d boards hold sessions of %s: name one, :board <verb> <name>", len(found), pathutil.FriendlyName(g.Path))
+	}
+	return boards.Board{}, fmt.Errorf("put the cursor on a board in the activity panel, or name it: :board <verb> <name>")
 }
 
 func init() {
 	RegisterLoadedObserver(boardsSt.observe)
-	RegisterBoards(activityBoards, func(a *App, b activity.Board) tea.Cmd {
-		project := ""
-		if len(b.Projects) > 0 {
-			project = b.Projects[0]
-		}
-		return a.OpenOverlay(newBoardsOverlay(a.Config(), project, ""))
+	RegisterBoards(BoardHooks{
+		List: activityBoards,
+		Open: func(a *App, b activity.Board) tea.Cmd {
+			return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, ""))
+		},
+		ToggleSaved: func(a *App, b activity.Board) tea.Cmd { return toggleSavedCmd(a.Config(), b.ID) },
 	})
 	RegisterCommand(Command{
 		Names:   []string{"board", "boards"},
 		Usage:   ":board [verb]",
-		Help:    "each project's open sessions and window layout, saved every few minutes (suspend, resume, save, forget [name])",
+		Help:    "sessions sharing a workspace, with their layout (suspend, resume, save, unsave, rename <name>, forget [name])",
 		Key:     "b",
 		KeyHelp: "boards",
 		Run: func(a *App, rest string) tea.Cmd {
-			verb, name, _ := strings.Cut(strings.TrimSpace(rest), " ")
+			verb, arg, _ := strings.Cut(strings.TrimSpace(rest), " ")
 			if verb == "" {
-				project := ""
-				if g := a.Sessions().CursorGroup(); g != nil {
-					project = g.Path
+				id := ""
+				if b, err := boardTarget(a, ""); err == nil {
+					id = b.ID
 				}
-				return a.OpenOverlay(newBoardsOverlay(a.Config(), project, ""))
+				return a.OpenOverlay(newBoardsOverlay(a.Config(), id, ""))
 			}
-			project, err := boardTarget(a, name)
+			name := arg
+			if verb == "rename" {
+				if strings.TrimSpace(arg) == "" {
+					a.Sessions().Warn(":board rename <new name>   (acts on the board under the cursor)")
+					return nil
+				}
+				name = ""
+			}
+			b, err := boardTarget(a, name)
 			if err != nil {
 				a.Sessions().Warn(err.Error())
 				return nil
 			}
-			_, exists := boards.Find(boardsSt.view().list, project)
-			switch verb {
-			case "suspend", "forget", "delete", "rm":
-				if !exists {
-					a.Sessions().Warn("no board for " + pathutil.FriendlyName(project) + " yet; :board save makes one from its open windows")
-					return nil
-				}
-			}
 			switch verb {
 			case "suspend":
-				return a.OpenOverlay(newBoardsOverlay(a.Config(), project, "suspend"))
+				return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, "suspend"))
 			case "resume":
-				return resumeBoardCmd(a.Config(), project)
+				return resumeBoardCmd(a.Config(), b.ID)
 			case "save":
-				return saveBoardCmd(project)
+				return setKindCmd(a.Config(), b.ID, boards.Saved)
+			case "unsave", "auto":
+				return setKindCmd(a.Config(), b.ID, boards.Auto)
+			case "rename":
+				return renameBoardCmd(b.ID, arg)
 			case "forget", "delete", "rm":
-				return a.OpenOverlay(newBoardsOverlay(a.Config(), project, "delete"))
+				return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, "delete"))
 			}
-			a.Sessions().Warn("unknown :board verb " + verb + "; use suspend, resume, save or forget")
+			a.Sessions().Warn("unknown :board verb " + verb + "; use suspend, resume, save, unsave, rename or forget")
 			return nil
 		},
 	})
