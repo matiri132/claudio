@@ -84,6 +84,24 @@ func (st *boardsState) setList(list []boards.Board) {
 	st.list, st.loaded = list, true
 }
 
+// hold keeps the automatic save from starting while a command closes a
+// board's windows: halfway through, the sessions still on the workspace
+// would look like a new board. It returns the function that lets it run
+// again.
+func (st *boardsState) hold() func() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.busy {
+		return func() {}
+	}
+	st.busy = true
+	return func() {
+		st.mu.Lock()
+		st.busy = false
+		st.mu.Unlock()
+	}
+}
+
 func (st *boardsState) currentGroups() []domain.Group {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -225,11 +243,10 @@ func boardsDeps(cfg config.Config, m wm.Manager, name string) boards.Deps {
 func suspendBoardCmd(cfg config.Config, id string) tea.Cmd {
 	groups := boardsSt.currentGroups()
 	return func() tea.Msg {
-		// make try levels 1 and 2 promise that real data is only read, but
-		// the window manager and the processes are the real ones.
-		if lvl := os.Getenv("CLAUDIO_TRY_LEVEL"); lvl == "1" || lvl == "2" {
-			return ResultMsg{Warn: "suspend is off at try level " + lvl + ": it would close real windows and end real sessions (use level 3)"}
+		if msg, off := offAtTryLevel("suspend"); off {
+			return msg
 		}
+		defer boardsSt.hold()()
 		m := wm.Detect(focusEnv())
 		seen, err := boards.Observe(m, sessionLookup(groups))
 		if err != nil {
@@ -280,6 +297,70 @@ func suspendBoardCmd(cfg config.Config, id string) tea.Cmd {
 		}
 		if len(r.Running) > 0 {
 			return ResultMsg{Warn: msg, Reload: true}
+		}
+		return ResultMsg{Info: msg, Reload: true}
+	}
+}
+
+// offAtTryLevel refuses what closes windows at make try levels 1 and 2:
+// they promise that real data is only read, but the window manager and
+// the processes are the real ones.
+func offAtTryLevel(what string) (ResultMsg, bool) {
+	if lvl := os.Getenv("CLAUDIO_TRY_LEVEL"); lvl == "1" || lvl == "2" {
+		return ResultMsg{Warn: what + " is off at try level " + lvl + ": it would close real windows and end real sessions (use level 3)"}, true
+	}
+	return ResultMsg{}, false
+}
+
+// closeAndDeleteBoardCmd closes the windows of the board's sessions that
+// are open, wherever they are, waits for those sessions to end and then
+// forgets the board: D in the activity panel. The conversations are kept.
+func closeAndDeleteBoardCmd(cfg config.Config, id string) tea.Cmd {
+	groups := boardsSt.currentGroups()
+	return func() tea.Msg {
+		if msg, off := offAtTryLevel("delete"); off {
+			return msg
+		}
+		defer boardsSt.hold()()
+		m := wm.Detect(focusEnv())
+		seen, err := boards.Observe(m, sessionLookup(groups))
+		if err != nil {
+			return ResultMsg{Err: "cannot close the board's windows: " + err.Error() + " (x in the board list forgets it without closing them)"}
+		}
+		now, pol := boardsNow(), boardsPolicy(cfg)
+		var board boards.Board
+		var found bool
+		// Take the board as it is on screen now, so a session that joined
+		// it since the last save is closed too, and freeze it so no
+		// automatic save changes it while its windows close.
+		list, err := boards.Update(func(l []boards.Board) []boards.Board {
+			l = boards.Reconcile(l, seen, now, pol)
+			if board, found = boards.Find(l, id); !found {
+				return l
+			}
+			return boards.SetState(l, id, boards.Suspended, now)
+		})
+		if err != nil {
+			return ResultMsg{Err: "boards: " + err.Error()}
+		}
+		boardsSt.setList(list)
+		if !found {
+			return ResultMsg{Warn: "that board is gone"}
+		}
+		r, _ := boards.Suspend(boardsDeps(cfg, m, board.Label()), board)
+		if list, err = boards.Update(func(l []boards.Board) []boards.Board { return boards.Delete(l, id) }); err != nil {
+			return ResultMsg{Err: "windows closed, but the board is still listed: " + err.Error(), Reload: true}
+		}
+		boardsSt.setList(list)
+		msg := "deleted board " + board.Name
+		switch {
+		case len(r.Running) > 0:
+			return ResultMsg{Warn: msg + fmt.Sprintf(": %s closed; %d sessions still running (%s)",
+				plural(r.Closed, "window", "windows"), len(r.Running), shortIDs(r.Running)), Reload: true}
+		case r.Closed > 0:
+			msg += fmt.Sprintf(": %s closed, sessions ended; the conversations are kept", plural(r.Closed, "window", "windows"))
+		default:
+			msg += "; none of its sessions was open"
 		}
 		return ResultMsg{Info: msg, Reload: true}
 	}
@@ -550,7 +631,7 @@ type boardsOverlay struct {
 	cfg     config.Config
 	cursor  int
 	id      string // board under the cursor, kept across refreshes
-	confirm string // "suspend" or "delete" while asking
+	confirm string // "suspend", "forget" or "delete" while asking
 }
 
 func newBoardsOverlay(cfg config.Config, id, confirm string) *boardsOverlay {
@@ -596,8 +677,11 @@ func (o *boardsOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 			if !has {
 				return o, nil
 			}
-			if what == "suspend" {
+			switch what {
+			case "suspend":
 				return o, suspendBoardCmd(o.cfg, b.ID)
+			case "delete":
+				return o, closeAndDeleteBoardCmd(o.cfg, b.ID)
 			}
 			return o, deleteBoardCmd(b.ID)
 		case "n", "esc":
@@ -631,6 +715,10 @@ func (o *boardsOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
 			return o, toggleSavedCmd(o.cfg, b.ID)
 		}
 	case "x":
+		if has {
+			o.confirm = "forget"
+		}
+	case "D":
 		if has {
 			o.confirm = "delete"
 		}
@@ -678,7 +766,7 @@ func (o *boardsOverlay) View(width, height int) string {
 		about += " · " + strings.Join(projects, ", ")
 	}
 	lines = append(lines, "", "  "+boardTitleStyle.Render(b.Name)+boardFaint.Render(about))
-	working := 0
+	working, live := 0, 0
 	for _, m := range b.Members {
 		s, known := v.sessions[m.ID]
 		glyph := idleDot
@@ -686,8 +774,10 @@ func (o *boardsOverlay) View(width, height int) string {
 		case known && (s.Status == domain.StatusWorking || s.Status == domain.StatusWaiting):
 			glyph = statusGlyph(s.Status)
 			working++
+			live++
 		case known && s.Live:
 			glyph = liveDot
+			live++
 		}
 		title := m.Title
 		if known {
@@ -704,6 +794,12 @@ func (o *boardsOverlay) View(width, height int) string {
 	if !b.IsSaved() {
 		lines = append(lines, "", boardFaint.Render("  auto: "+autoFate(o.cfg)+"; w saves it."))
 	}
+	// The sessions whose windows a delete closes: every member of an open
+	// board, the running ones of another.
+	open := live
+	if b.State == boards.Open {
+		open = len(b.Members)
+	}
 	switch o.confirm {
 	case "suspend":
 		warn := fmt.Sprintf("Suspend %s? Closes %s and ends their sessions; the conversations are kept.", b.Name, plural(len(b.Members), "window", "windows"))
@@ -711,8 +807,17 @@ func (o *boardsOverlay) View(width, height int) string {
 			warn += fmt.Sprintf(" %s working or waiting and will lose the turn in progress.", plural(working, "session is", "sessions are"))
 		}
 		lines = append(lines, "", "  "+cardWarn.Render(warn+" [y/n]"))
-	case "delete":
+	case "forget":
 		lines = append(lines, "", "  "+cardWarn.Render(fmt.Sprintf("Forget the board %s? Its sessions and windows are not touched. [y/n]", b.Name)))
+	case "delete":
+		warn := fmt.Sprintf("Delete the board %s? None of its sessions is open, so no window closes.", b.Name)
+		if open > 0 {
+			warn = fmt.Sprintf("Delete the board %s? Closes %s of its sessions and ends them; the conversations are kept.", b.Name, plural(open, "window", "windows"))
+			if working > 0 {
+				warn += fmt.Sprintf(" %s working or waiting and will lose the turn in progress.", plural(working, "session is", "sessions are"))
+			}
+		}
+		lines = append(lines, "", "  "+cardWarn.Render(warn+" [y/n]"))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -737,7 +842,7 @@ func (o *boardsOverlay) HelpLine() string {
 	if o.confirm != "" {
 		return "[y] yes • [n] no"
 	}
-	return "[↵] resume / focus • [S] suspend • [w] save / unsave • [x] forget • [esc] back"
+	return "[↵] resume / focus • [S] suspend • [w] save / unsave • [x] forget • [D] close & delete • [esc] back"
 }
 
 // boardTarget is the board a :board command acts on: the one named, else
@@ -804,11 +909,14 @@ func init() {
 			return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, ""))
 		},
 		ToggleSaved: func(a *App, b activity.Board) tea.Cmd { return toggleSavedCmd(a.Config(), b.ID) },
+		Delete: func(a *App, b activity.Board) tea.Cmd {
+			return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, "delete"))
+		},
 	})
 	RegisterCommand(Command{
 		Names:   []string{"board", "boards"},
 		Usage:   ":board [verb]",
-		Help:    "sessions sharing a workspace, with their layout (suspend, resume, save, unsave, rename <name>, forget [name])",
+		Help:    "sessions sharing a workspace, with their layout (suspend, resume, save, unsave, rename <name>, forget, delete [name])",
 		Key:     "b",
 		KeyHelp: "boards",
 		Run: func(a *App, rest string) tea.Cmd {
@@ -844,10 +952,12 @@ func init() {
 				return setKindCmd(a.Config(), b.ID, boards.Auto)
 			case "rename":
 				return renameBoardCmd(b.ID, arg)
-			case "forget", "delete", "rm":
+			case "forget", "rm":
+				return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, "forget"))
+			case "delete":
 				return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, "delete"))
 			}
-			a.Sessions().Warn("unknown :board verb " + verb + "; use suspend, resume, save, unsave, rename or forget")
+			a.Sessions().Warn("unknown :board verb " + verb + "; use suspend, resume, save, unsave, rename, forget or delete")
 			return nil
 		},
 	})

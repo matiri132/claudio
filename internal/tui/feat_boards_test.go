@@ -494,3 +494,70 @@ func TestBoardsForget(t *testing.T) {
 		t.Errorf("board left after forget: %+v", list)
 	}
 }
+
+// D on a board card asks, then closes the windows of its sessions, waits
+// for them to end and deletes the board; the next save does not take the
+// sessions back as a board. n leaves everything as it was.
+func TestBoardsCloseAndDelete(t *testing.T) {
+	app, f, now := boardsTest(t, map[string]string{role(acme1111): "3", role(acme2222): "3", "chromium": "4"})
+	refresh(app)
+	focusBoard(t, app, "acme-api · ws 3")
+	pressRun(app, "D")
+	if v := app.View(); !strings.Contains(v, "Delete the board acme-api · ws 3? Closes 2 windows of its sessions and ends them") {
+		t.Fatalf("no confirmation:\n%s", v)
+	}
+	press(app, "n")
+	if len(f.windows) != 3 || len(loadBoards(t)) != 1 {
+		t.Fatalf("n changed something: windows %v, boards %+v", f.windows, loadBoards(t))
+	}
+
+	press(app, "D")
+	pressRun(app, "y")
+	if len(f.windows) != 1 || f.windows["chromium"] != "4" {
+		t.Errorf("windows after delete = %v, want only chromium", f.windows)
+	}
+	if list := loadBoards(t); len(list) != 0 {
+		t.Fatalf("board left after delete: %+v", list)
+	}
+	if v := app.View(); !strings.Contains(v, "deleted board acme-api · ws 3: 2 windows closed, sessions ended") {
+		t.Errorf("no report of the delete:\n%s", v)
+	}
+	*now = now.Add(3 * time.Minute)
+	refresh(app)
+	if list := loadBoards(t); len(list) != 0 {
+		t.Errorf("the next save made a board again: %+v", list)
+	}
+}
+
+// A board with no session open is deleted without closing anything; D on
+// a session card only says where to press it; try levels 1 and 2 refuse.
+func TestBoardsCloseAndDeleteEdges(t *testing.T) {
+	app, f, now := boardsTest(t, map[string]string{role(acme1111): "3", role(acme2222): "3"})
+	refresh(app)
+	f.windows = map[string]string{}
+	*now = now.Add(3 * time.Minute)
+	refresh(app)
+
+	focusCard(t, app, func(e activity.Entry) bool { return e.Session != nil })
+	pressRun(app, "D")
+	if app.Overlay() != nil || !strings.Contains(app.View(), "D closes and deletes a board: move to its card") {
+		t.Fatalf("D on a session card:\n%s", app.View())
+	}
+
+	t.Setenv("CLAUDIO_TRY_LEVEL", "1")
+	run(app, closeAndDeleteBoardCmd(app.Config(), loadBoards(t)[0].ID))
+	if len(loadBoards(t)) != 1 || !strings.Contains(app.View(), "delete is off at try level 1") {
+		t.Fatalf("delete ran at try level 1:\n%s", app.View())
+	}
+	t.Setenv("CLAUDIO_TRY_LEVEL", "")
+
+	focusBoard(t, app, "acme-api · ws 3")
+	pressRun(app, "D")
+	if v := app.View(); !strings.Contains(v, "None of its sessions is open, so no window closes") {
+		t.Fatalf("confirmation for a closed board:\n%s", v)
+	}
+	pressRun(app, "y")
+	if list := loadBoards(t); len(list) != 0 || !strings.Contains(app.View(), "none of its sessions was open") {
+		t.Fatalf("closed board after delete: %+v\n%s", list, app.View())
+	}
+}

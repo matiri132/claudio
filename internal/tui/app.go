@@ -53,8 +53,11 @@ func (a *App) Init() tea.Cmd {
 func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m, ok := msg.(BoardMsg); ok {
 		hook := boardHooks.Open
-		if m.Action == "save" {
+		switch m.Action {
+		case "save":
 			hook = boardHooks.ToggleSaved
+		case "delete":
+			hook = boardHooks.Delete
 		}
 		if hook == nil {
 			a.sessions.Warn("boards are not available in this build")

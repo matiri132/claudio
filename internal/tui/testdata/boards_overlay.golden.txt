@@ -41,4 +41,4 @@ claudio  ▸  :board
 
 
 2 groups • 3 sessions • 0 live
-[↵] resume / focus • [S] suspend • [w] save / unsave • [x] forget • [esc] back
+[↵] resume / focus • [S] suspend • [w] save / unsave • [x] forget • [D] close & delete • [esc] back

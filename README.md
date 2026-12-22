@@ -249,6 +249,7 @@ verbatim.
 | `:board save [name]` / `:board unsave [name]` | Keep the board whatever its age, or make it auto again |
 | `:board rename <name>` | Name the board under the cursor, and save it |
 | `:board forget [name]` | Drop a board from the list; its sessions are not touched |
+| `:board delete [name]` | Close the windows of the board's open sessions, end them and drop the board, after confirming |
 | `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
@@ -266,11 +267,12 @@ verbatim.
 | `esc` / `h` / `backspace` | Back / cancel |
 | `↑↓` / `j k` | Navigate rows |
 | `d` | Describe the selected item (full card) |
-| `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save / unsave, `x` forget) |
+| `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save / unsave, `x` forget, `D` close and delete) |
 | `Tab` | Home screen: move between the project list and the activity panel |
 | `B` | Activity panel: minimize every board to a square, or expand them back |
 | `M` | Activity panel: write one message to every open session of the board (or to the session); `Ctrl+S` sends it |
 | `w` | Activity panel: save the board under the cursor so it stays listed, or make it auto again |
+| `D` | Activity panel: close the windows of the board under the cursor, end its sessions and delete it, after confirming |
 | `s` | Star or unstar the session (session list, activity panel) |
 | `1`…`9` | Home screen: resume the starred session with that number |
 | `Shift+1`…`9` | Home screen: unstar the starred session with that number (US layout) |
@@ -467,6 +469,11 @@ and keeps the boards in `~/.local/share/claudio/boards.json`.
 - **Forgotten:** an auto board closed for longer than `[boards]
   auto_expire` (`"3d"` by default; `"0"`: never) is dropped from the panel
   and the list. A saved one stays until `x` in the list or `:board forget`.
+- **Deleted:** `D` on its card in the activity panel (or in the list, or
+  `:board delete`) asks, then closes the windows of the board's open
+  sessions, wherever they are, waits for them to end and drops the board.
+  The conversations are kept. `x` drops the board and leaves its windows
+  open.
 
 | State | Meaning | Automatic saves |
 |---|---|---|

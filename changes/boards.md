@@ -18,7 +18,10 @@
   conversations are kept. `:board resume` reopens them on a new, empty
   workspace with the same layout and window sizes. A board whose windows
   went away without a suspend, as after a reboot, resumes the same way.
-  `:board forget` drops a board from the list.
+  `:board forget` (`x` in the list) drops a board from the list and leaves
+  its windows open; `D` on a board card in the activity panel (or in the
+  list, or `:board delete`) closes the windows of its open sessions, ends
+  them and drops the board, after asking. The conversations are kept.
 - `[boards] autosave` in `config.toml` sets the interval (`"2m"` by default)
   or turns the automatic save off.
 

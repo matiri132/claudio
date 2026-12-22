@@ -69,6 +69,7 @@ func init() {
         List:        func() ([]activity.Board, error) { /* every board */ },
         Open:        func(a *App, b activity.Board) tea.Cmd { /* Enter on a card */ },
         ToggleSaved: func(a *App, b activity.Board) tea.Cmd { /* w on a card */ },
+        Delete:      func(a *App, b activity.Board) tea.Cmd { /* D on a card */ },
     })
 }
 ```

@@ -38,6 +38,9 @@ type BoardHooks struct {
 	// ToggleSaved runs when the user presses w on a board card: it saves
 	// the board, or lets a saved one go back to auto.
 	ToggleSaved func(a *App, b activity.Board) tea.Cmd
+	// Delete runs when the user presses D on a board card: it asks, then
+	// closes the board's windows and forgets it.
+	Delete func(a *App, b activity.Board) tea.Cmd
 }
 
 var boardHooks BoardHooks
@@ -54,7 +57,8 @@ func listBoards() ([]activity.Board, error) {
 	return boardHooks.List()
 }
 
-// BoardMsg asks the boards feature to act on a board: "open" or "save".
+// BoardMsg asks the boards feature to act on a board: "open", "save" or
+// "delete".
 // The panel cannot reach the App, so it returns this message and the App
 // dispatches it.
 type BoardMsg struct {
@@ -277,6 +281,16 @@ func (v *SessionsView) handleActivityKey(k tea.KeyMsg) (tea.Cmd, bool) {
 			}
 			b := *it.entry.Board
 			return func() tea.Msg { return BoardMsg{Board: b, Action: "save"} }, true
+		}
+		return nil, true
+	case "D":
+		if it := v.activityCursor(); it != nil {
+			if it.entry.Board == nil {
+				v.Info("D closes and deletes a board: move to its card")
+				return nil, true
+			}
+			b := *it.entry.Board
+			return func() tea.Msg { return BoardMsg{Board: b, Action: "delete"} }, true
 		}
 		return nil, true
 	case "backspace":
