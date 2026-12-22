@@ -24,6 +24,10 @@ import (
 // session.
 const RolePrefix = "claudio-"
 
+// HomeTitle is the title claudio gives the terminal it runs in, so its own
+// window can be told apart from other windows on a workspace.
+const HomeTitle = "claudio"
+
 // WindowID identifies the window of one session.
 type WindowID struct {
 	// Role is the WM_WINDOW_ROLE the terminal emulator sets on the window
@@ -101,6 +105,27 @@ func (p Placement) SessionID() string {
 // session.
 type WindowLister interface {
 	Windows() ([]Placement, error)
+}
+
+// WorkspaceWindows is what one workspace holds.
+type WorkspaceWindows struct {
+	// Name is the workspace's name as the user sees it ("3", "7 docs").
+	Name string
+	// Sessions are the windows claudio opened for a session, in tree order.
+	Sessions []Placement
+	// Home: claudio's own window (titled HomeTitle) is on the workspace.
+	Home bool
+	// Others counts every other window: browsers, plain terminals,
+	// sessions claudio did not open.
+	Others int
+}
+
+// WorkspaceLister is the optional capability of listing every workspace
+// with its windows, so claudio can tell a workspace that holds only its
+// sessions from one shared with other programs. The scratchpad is not a
+// workspace and is left out, as are workspaces with no window.
+type WorkspaceLister interface {
+	Workspaces() ([]WorkspaceWindows, error)
 }
 
 // Closer is the optional capability of closing a window, which ends the

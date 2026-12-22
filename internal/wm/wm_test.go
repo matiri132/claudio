@@ -388,3 +388,62 @@ func TestLayoutOnly(t *testing.T) {
 		t.Error("nothing kept must report false")
 	}
 }
+
+func TestI3Workspaces(t *testing.T) {
+	env, _ := i3Env(func(c call) (string, error) {
+		if reflect.DeepEqual(c, call{"i3-msg", "-t", "get_tree"}) {
+			return fixture(t, "i3-tree.json"), nil
+		}
+		return "", errors.New("unexpected")
+	})
+	got, err := Detect(env).(WorkspaceLister).Workspaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		name     string
+		sessions int
+		home     bool
+		others   int
+	}
+	var rows []row
+	for _, w := range got {
+		r := row{name: w.Name, sessions: len(w.Sessions), home: w.Home, others: w.Others}
+		for _, p := range w.Sessions {
+			if p.Workspace != w.Name {
+				t.Errorf("%s: placement on %q", w.Name, p.Workspace)
+			}
+		}
+		rows = append(rows, r)
+	}
+	// 4: three tiled sessions and a floating one; 7 docs: a browser, a
+	// session and an untitled window; 2: a browser alone.
+	want := []row{{"4", 4, false, 0}, {"7 docs", 1, false, 2}, {"2", 0, false, 1}}
+	if !reflect.DeepEqual(rows, want) {
+		t.Fatalf("workspaces = %+v, want %+v", rows, want)
+	}
+	if !got[0].Sessions[3].Floating {
+		t.Errorf("the floating session is not marked: %+v", got[0].Sessions)
+	}
+}
+
+// claudio's own window, titled HomeTitle, is told apart from other windows;
+// the scratchpad and empty workspaces are left out.
+func TestI3WorkspacesHomeAndScratchpad(t *testing.T) {
+	tree := `{"type":"root","nodes":[{"type":"output","nodes":[{"type":"con","name":"content","nodes":[
+	  {"type":"workspace","name":"__i3_scratch","nodes":[],"floating_nodes":[{"type":"floating_con","nodes":[
+	    {"type":"con","window":9,"name":"x","window_properties":{"window_role":"claudio-1a2b3c4d-0000-4000-8000-000000000000"}}]}]},
+	  {"type":"workspace","name":"1","nodes":[
+	    {"type":"con","window":10,"name":"claudio","window_properties":{"window_role":""}},
+	    {"type":"con","window":11,"name":"a","window_properties":{"window_role":"claudio-aaaa"}},
+	    {"type":"con","window":12,"name":"b","window_properties":{"window_role":"claudio-bbbb"}}]},
+	  {"type":"workspace","name":"9","nodes":[]}]}]}]}`
+	env, _ := i3Env(func(call) (string, error) { return tree, nil })
+	got, err := Detect(env).(WorkspaceLister).Workspaces()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "1" || !got[0].Home || got[0].Others != 0 || len(got[0].Sessions) != 2 {
+		t.Fatalf("workspaces = %+v, want only 1 with claudio and two sessions", got)
+	}
+}
