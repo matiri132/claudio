@@ -202,6 +202,32 @@ go build -o claudio ./cmd/claudio
 ./claudio            # launch the TUI
 ```
 
+### Updating
+
+```bash
+claudio update --check   # say whether a newer version is out, change nothing
+claudio update           # install it
+```
+
+`claudio update` follows the channel the running binary comes from:
+
+- **A release** (`claudio version` prints `v2.1.0`): it downloads
+  `claudio-linux-<arch>` from the latest GitHub release and checks it
+  against the release's `SHA256SUMS`. It never installs an older release
+  than the one running unless given `--force`.
+- **A build from source** (`v2.1.0-15-g4173019`, from `make install`): it
+  keeps a copy of the repository in `~/.cache/claudio/src`, moves it to the
+  latest `main` and builds it the way a release is built. Needs `git` and
+  `go`.
+
+`--release` and `--main` switch channel. Before replacing the binary it
+runs the new one, keeps the current one as `~/.cache/claudio/claudio.prev`,
+then runs `claudio init` to bring the installed scripts up to date, as
+`make install` does. claudio windows already open keep the old version
+until restarted. A binary under `/usr/bin` belongs to a package manager
+(`pacman`, `apt`, `dnf`) and is updated with it: `claudio update` leaves
+it alone.
+
 ## Quick start
 
 After `claudio init` ran:

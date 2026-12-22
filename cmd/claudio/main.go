@@ -124,6 +124,15 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "update":
+			if err := runUpdate(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, "claudio update:", err)
+				if errors.Is(err, errUsage) {
+					os.Exit(2)
+				}
+				os.Exit(1)
+			}
+			return
 		case "-h", "--help", "help":
 			printHelp()
 			return
@@ -615,6 +624,10 @@ Usage:
                               --dry-run prints the invocation instead of running it
   claudio backend list        list registered backends and install state (debug)
   claudio backend sessions    print session counts per backend (debug)
+  claudio update [--check] [--release | --main] [--force]
+                              replace this binary with the latest one of its channel: a release
+                              build takes the latest GitHub release, a build from source rebuilds
+                              main (needs git and go); --check only reports
   claudio version             print version
   claudio help                show this message
 
