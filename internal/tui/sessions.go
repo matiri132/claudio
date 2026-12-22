@@ -513,6 +513,12 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		case m.Info != "":
 			v.Info(m.Info)
 		}
+		// A board command may have changed a board: the panel reads them
+		// from memory, so showing the change costs nothing.
+		if boards, err := listBoards(); err == nil && boardHooks.List != nil {
+			v.activityBoards = boards
+			v.refreshActivity()
+		}
 		if m.Reload {
 			v.refreshing = true
 			return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())

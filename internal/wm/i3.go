@@ -120,12 +120,13 @@ type swayManager struct{ ipc }
 type i3Manager struct{ ipc }
 
 var (
-	_ LayoutManager = (*i3Manager)(nil)
-	_ WindowLister  = (*i3Manager)(nil)
-	_ Locator       = (*i3Manager)(nil)
-	_ Closer        = (*i3Manager)(nil)
-	_ Locator       = (*swayManager)(nil)
-	_ Closer        = (*swayManager)(nil)
+	_ LayoutManager   = (*i3Manager)(nil)
+	_ WindowLister    = (*i3Manager)(nil)
+	_ WorkspaceLister = (*i3Manager)(nil)
+	_ Locator         = (*i3Manager)(nil)
+	_ Closer          = (*i3Manager)(nil)
+	_ Locator         = (*swayManager)(nil)
+	_ Closer          = (*swayManager)(nil)
 )
 
 type i3Node struct {
@@ -222,6 +223,54 @@ func (m *i3Manager) Windows() ([]Placement, error) {
 		}
 	}
 	walk(root, "", false)
+	return out, nil
+}
+
+// Workspaces lists every workspace that holds a window, in tree order,
+// with what is on it. Floating windows count: they sit on the workspace.
+func (m *i3Manager) Workspaces() ([]WorkspaceWindows, error) {
+	root, err := m.tree()
+	if err != nil {
+		return nil, err
+	}
+	var out []WorkspaceWindows
+	var fill func(n i3Node, w *WorkspaceWindows, floating bool)
+	fill = func(n i3Node, w *WorkspaceWindows, floating bool) {
+		if n.Window != nil {
+			switch {
+			case n.Props != nil && strings.HasPrefix(n.Props.Role, RolePrefix):
+				w.Sessions = append(w.Sessions, Placement{Window: WindowID{Role: n.Props.Role}, Workspace: w.Name, Floating: floating})
+			case strings.TrimSpace(n.Name) == HomeTitle:
+				w.Home = true
+			default:
+				w.Others++
+			}
+		}
+		for _, c := range n.Nodes {
+			fill(c, w, floating)
+		}
+		for _, c := range n.Floating {
+			fill(c, w, true)
+		}
+	}
+	var find func(n i3Node)
+	find = func(n i3Node) {
+		if n.Type == "workspace" {
+			if n.Name == scratchpad {
+				return
+			}
+			w := WorkspaceWindows{Name: n.Name}
+			fill(n, &w, false)
+			if len(w.Sessions) > 0 || w.Home || w.Others > 0 {
+				out = append(out, w)
+			}
+			return
+		}
+		for _, c := range n.Nodes {
+			find(c)
+		}
+	}
+	find(root)
 	return out, nil
 }
 

@@ -1,13 +1,19 @@
-// Package boards keeps the open sessions of each project together with the
-// arrangement of their windows, so a whole project can be put away and
-// brought back as it was.
+// Package boards keeps sets of sessions together with the arrangement of
+// their windows, so they can be put away and brought back as they were.
 //
-// A board belongs to one project (a folder of the session list) and holds
-// every session of that project that has a claudio window, on any
-// workspace, plus one layout per workspace. claudio saves boards on its
-// own every few minutes while it runs; the user suspends a board (its
-// windows close and its processes end) and resumes it later on new, empty
-// workspaces with the same layout.
+// A board is born from a workspace: when a workspace holds two or more
+// windows claudio opened for sessions and nothing else (claudio's own
+// window aside), the next save takes it as an auto board. From then on the
+// board follows its sessions: a session window that joins its workspace
+// joins the board, one that leaves it leaves the board, and other windows
+// on the workspace are ignored. When none of its windows is left the board
+// is closed, and it can be resumed on a new, empty workspace with the same
+// layout.
+//
+// Auto boards come and go: one that stays suspended or closed longer than
+// the activity panel keeps closed sessions is dropped. The user saves a
+// board to keep it; a saved board is never dropped on its own, and it
+// still follows its sessions while its windows are open.
 //
 // Nothing here talks to the window manager directly: Observe, Suspend and
 // Resume go through internal/wm.
@@ -16,9 +22,12 @@ package boards
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,7 +41,7 @@ type State string
 
 const (
 	// Open: its windows were on screen at the last save. Every automatic
-	// save replaces its sessions and layouts with what is on screen.
+	// save replaces its sessions and layout with what is on its workspace.
 	Open State = "open"
 	// Suspended: the user put it away. Its windows were closed and its
 	// processes ended; it waits to be resumed.
@@ -43,34 +52,61 @@ const (
 	Closed State = "closed"
 )
 
+// Kind says whether the user kept the board.
+type Kind string
+
+const (
+	// Auto: claudio found it on a workspace. It is dropped once it has been
+	// suspended or closed for longer than the activity panel keeps closed
+	// sessions.
+	Auto Kind = "auto"
+	// Saved: the user kept it. It is never dropped on its own.
+	Saved Kind = "saved"
+)
+
 // Member is a session of a board.
 type Member struct {
 	ID    string `json:"id"`
 	Cwd   string `json:"cwd"`
 	Title string `json:"title,omitempty"`
-	// Workspace held the session's window at the last save; "" for the
-	// scratchpad.
+	// Workspace held the session's window at the last save.
 	Workspace string `json:"workspace,omitempty"`
+	// Project is the folder of the session's project in the session list,
+	// and ProjectName its name there, when the board was saved.
+	Project     string `json:"project,omitempty"`
+	ProjectName string `json:"project_name,omitempty"`
 }
 
 // Window is the identity of the member's window.
 func (m Member) Window() wm.WindowID { return wm.ForSession(m.ID) }
 
-// Board is the saved state of one project's windows.
+// Board is a set of sessions and the layout of their windows.
 type Board struct {
-	// Project is the project folder; it identifies the board.
-	Project string `json:"project"`
-	// Name is the project's name as shown in the list when it was saved.
-	Name    string      `json:"name"`
-	State   State       `json:"state"`
-	Members []Member    `json:"members"`
-	Layouts []wm.Layout `json:"layouts,omitempty"`
-	// SavedAt is when the members and layouts were last taken from the
+	// ID identifies the board; it never changes.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind Kind   `json:"kind"`
+	// State and Since: where the board is in its life, and since when.
+	State State     `json:"state"`
+	Since time.Time `json:"since"`
+	// Workspace is where its windows were at the last save.
+	Workspace string      `json:"workspace,omitempty"`
+	Members   []Member    `json:"members"`
+	Layouts   []wm.Layout `json:"layouts,omitempty"`
+	// SavedAt is when the members and layout were last taken from the
 	// screen.
 	SavedAt time.Time `json:"saved_at"`
-	// Since is when the board entered State.
-	Since time.Time `json:"since"`
+	// Project is the folder a board of the first file format belonged to,
+	// read only to convert it.
+	Project string `json:"project,omitempty"`
 }
+
+// IsSaved reports whether the user kept the board.
+func (b Board) IsSaved() bool { return b.Kind == Saved }
+
+// Frozen reports whether automatic saves leave the board alone: it was
+// put away (or its windows went away) and waits to be resumed.
+func (b Board) Frozen() bool { return b.State != Open }
 
 // Workspaces lists the workspaces the members were on, in member order,
 // without repeats.
@@ -86,16 +122,108 @@ func (b Board) Workspaces() []string {
 	return out
 }
 
-// Frozen reports whether automatic saves leave the board alone: it was
-// put away (or its windows went away) and waits to be resumed.
-func (b Board) Frozen() bool { return b.State != Open }
+// Projects lists the projects of the members, the one with most sessions
+// first; ties keep member order.
+func (b Board) Projects() []string {
+	count := map[string]int{}
+	var order []string
+	for _, m := range b.Members {
+		if m.Project == "" {
+			continue
+		}
+		if count[m.Project] == 0 {
+			order = append(order, m.Project)
+		}
+		count[m.Project]++
+	}
+	sort.SliceStable(order, func(i, j int) bool { return count[order[i]] > count[order[j]] })
+	return order
+}
 
-// Seen is what is on screen for one project at a save.
+// Label is the name a resumed board gives its new workspace: the board's
+// name without the workspace an auto name ends with.
+func (b Board) Label() string {
+	name, _, _ := strings.Cut(b.Name, wsSep)
+	return strings.TrimSpace(name)
+}
+
+// Has reports whether the session is a member.
+func (b Board) Has(sessionID string) bool {
+	for _, m := range b.Members {
+		if m.ID == sessionID {
+			return true
+		}
+	}
+	return false
+}
+
+const wsSep = " · ws "
+
+// AutoName is the name of an auto board: the project with most sessions on
+// the board and the workspace, "acme-api · ws 3".
+func AutoName(members []Member, workspace string) string {
+	main := ""
+	b := Board{Members: members}
+	if ps := b.Projects(); len(ps) > 0 {
+		for _, m := range members {
+			if m.Project == ps[0] {
+				main = m.ProjectName
+				break
+			}
+		}
+		if main == "" {
+			main = filepath.Base(ps[0])
+		}
+	}
+	if main == "" {
+		main = "board"
+	}
+	if workspace == "" {
+		return main
+	}
+	return main + wsSep + workspaceShort(workspace)
+}
+
+var leadingNumber = regexp.MustCompile(`^\d+`)
+
+// workspaceShort is the number a workspace name starts with ("3" for
+// "3: api"), or the whole name when it has none.
+func workspaceShort(name string) string {
+	if n := leadingNumber.FindString(strings.TrimSpace(name)); n != "" {
+		return n
+	}
+	return strings.TrimSpace(name)
+}
+
+// Seen is one workspace at a save.
 type Seen struct {
-	Project string
-	Name    string
+	Workspace string
+	// Members are its session windows whose session claudio knows, in tree
+	// order.
 	Members []Member
-	Layouts []wm.Layout
+	// Others counts the windows that are neither sessions nor claudio's
+	// own.
+	Others int
+	// Layout is the arrangement of Members; nil when the window manager
+	// cannot tell.
+	Layout *wm.Layout
+}
+
+// startsBoard reports whether the workspace becomes a board when no board
+// holds it: at least min sessions (one at the very least) and nothing
+// else.
+func (s Seen) startsBoard(min int) bool {
+	return len(s.Members) >= max(min, 1) && s.Others == 0
+}
+
+// Policy is what the user configured for the automatic saves.
+type Policy struct {
+	// MinSessions alone on a workspace make a new board; below 1 counts
+	// as 1.
+	MinSessions int
+	// KeepAuto is how long an auto board stays suspended or closed before
+	// it is dropped; 0 keeps them.
+	KeepAuto time.Duration
 }
 
 // OpenGrace is how long a board that was just opened keeps its state while
@@ -104,98 +232,199 @@ const OpenGrace = time.Minute
 
 // Reconcile applies one automatic save and returns the new list:
 //
-//   - a project on screen without a board gets an open board;
-//   - an open board takes what is on screen for its project;
-//   - an open board whose project has nothing on screen becomes closed and
-//     keeps its last save, so it can be resumed after a reboot. A board
-//     opened less than OpenGrace ago is spared: its windows may still be
-//     on their way;
+//   - every open board takes the workspace that holds most of its members
+//     now, with every session window on it; when two boards want the same
+//     workspace, the one with more members there wins, then a saved one,
+//     then the older one. Windows that are not sessions are ignored;
+//   - an open board left with no workspace becomes closed and keeps its
+//     last save, so it can be resumed after a reboot. A board opened less
+//     than OpenGrace ago is spared: its windows may still be on their way;
 //   - a suspended or closed board is left alone, even when windows of its
-//     project are open: they are not the board until the user resumes it
-//     or saves it by hand. Otherwise opening one session of a suspended
-//     board would overwrite the whole board with that one session.
-func Reconcile(boards []Board, seen []Seen, now time.Time) []Board {
+//     sessions are open: they are not the board until the user resumes it;
+//   - a workspace no board holds, with p.MinSessions sessions or more and
+//     nothing else, becomes a new auto board;
+//   - an auto board suspended or closed for longer than p.KeepAuto is
+//     dropped, unless p.KeepAuto is 0.
+func Reconcile(boards []Board, seen []Seen, now time.Time, p Policy) []Board {
 	out := append([]Board(nil), boards...)
-	onScreen := map[string]Seen{}
-	for _, s := range seen {
-		onScreen[s.Project] = s
-	}
-	for i := range out {
-		b := &out[i]
-		s, ok := onScreen[b.Project]
-		switch {
-		case b.Frozen():
-		case ok:
-			take(b, s, now)
-		case now.Sub(b.Since) >= OpenGrace:
-			b.State, b.Since = Closed, now
+	wsOf := map[string]string{}
+	index := map[string]int{}
+	for i, s := range seen {
+		index[s.Workspace] = i
+		for _, m := range s.Members {
+			wsOf[m.ID] = s.Workspace
 		}
-		delete(onScreen, b.Project)
 	}
-	for _, s := range seen {
-		if _, ok := onScreen[s.Project]; !ok {
+
+	type pick struct{ board, count int }
+	claims := map[string][]pick{}
+	for i, b := range out {
+		if b.Frozen() {
 			continue
 		}
-		b := Board{Project: s.Project, State: Open, Since: now}
+		if ws, n := bestWorkspace(b, wsOf); n > 0 {
+			claims[ws] = append(claims[ws], pick{i, n})
+		}
+	}
+	won := map[int]string{}
+	for ws, list := range claims {
+		w := list[0]
+		for _, p := range list[1:] {
+			if better(out[p.board], p.count, out[w.board], w.count) {
+				w = p
+			}
+		}
+		won[w.board] = ws
+	}
+
+	held := map[string]bool{}
+	for i := range out {
+		b := &out[i]
+		if b.Frozen() {
+			continue
+		}
+		if ws, ok := won[i]; ok {
+			take(b, seen[index[ws]], now)
+			held[ws] = true
+			continue
+		}
+		if now.Sub(b.Since) >= OpenGrace {
+			b.State, b.Since = Closed, now
+		}
+	}
+	for _, s := range seen {
+		if held[s.Workspace] || !s.startsBoard(p.MinSessions) {
+			continue
+		}
+		b := Board{ID: newID(now, out), Kind: Auto, State: Open, Since: now}
 		take(&b, s, now)
 		out = append(out, b)
 	}
-	return out
+
+	kept := out[:0]
+	for _, b := range out {
+		if p.KeepAuto > 0 && !b.IsSaved() && b.Frozen() && now.Sub(b.Since) > p.KeepAuto {
+			continue
+		}
+		kept = append(kept, b)
+	}
+	return kept
 }
 
-// take copies what is on screen into the board.
+// bestWorkspace is the workspace that holds most of the board's members
+// now: on a tie, the board's own workspace, then the one of its earliest
+// member.
+func bestWorkspace(b Board, wsOf map[string]string) (string, int) {
+	count := map[string]int{}
+	var order []string
+	for _, m := range b.Members {
+		ws, ok := wsOf[m.ID]
+		if !ok {
+			continue
+		}
+		if count[ws] == 0 {
+			order = append(order, ws)
+		}
+		count[ws]++
+	}
+	best, n := "", 0
+	for _, ws := range order {
+		if c := count[ws]; c > n || (c == n && ws == b.Workspace) {
+			best, n = ws, c
+		}
+	}
+	return best, n
+}
+
+// better reports whether board a, with n members on a workspace, should
+// hold it rather than board b with m.
+func better(a Board, n int, b Board, m int) bool {
+	switch {
+	case n != m:
+		return n > m
+	case a.IsSaved() != b.IsSaved():
+		return a.IsSaved()
+	case !a.Since.Equal(b.Since):
+		return a.Since.Before(b.Since)
+	}
+	return a.ID < b.ID
+}
+
+// take copies a workspace into the board. A saved board keeps its name.
 func take(b *Board, s Seen, now time.Time) {
-	b.Name = s.Name
+	b.Workspace = s.Workspace
 	b.Members = append([]Member(nil), s.Members...)
-	b.Layouts = append([]wm.Layout(nil), s.Layouts...)
-	b.SavedAt = now
-}
-
-// SaveNow replaces the board of s.Project with what is on screen and opens
-// it, frozen or not: the user's explicit save wins over the automatic
-// rules. It creates the board when there is none.
-func SaveNow(boards []Board, s Seen, now time.Time) []Board {
-	out := append([]Board(nil), boards...)
-	for i := range out {
-		if out[i].Project == s.Project {
-			if out[i].State != Open {
-				out[i].State, out[i].Since = Open, now
-			}
-			take(&out[i], s, now)
-			return out
-		}
+	b.Layouts = nil
+	if s.Layout != nil {
+		b.Layouts = []wm.Layout{*s.Layout}
 	}
-	b := Board{Project: s.Project, State: Open, Since: now}
-	take(&b, s, now)
-	return append(out, b)
+	b.SavedAt = now
+	if !b.IsSaved() {
+		b.Name = AutoName(b.Members, s.Workspace)
+	}
 }
 
-// SetState moves the board of project to state.
-func SetState(boards []Board, project string, state State, now time.Time) []Board {
+// newID is a new board id: the time in base 36, made unique in list.
+func newID(now time.Time, list []Board) string {
+	base := strconv.FormatInt(now.UnixNano(), 36)
+	used := map[string]bool{}
+	for _, b := range list {
+		used[b.ID] = true
+	}
+	id := base
+	for n := 2; used[id]; n++ {
+		id = base + "-" + strconv.Itoa(n)
+	}
+	return id
+}
+
+// edit applies fn to the board with the id and returns the new list.
+func edit(boards []Board, id string, fn func(b *Board)) []Board {
 	out := append([]Board(nil), boards...)
 	for i := range out {
-		if out[i].Project == project && out[i].State != state {
-			out[i].State, out[i].Since = state, now
+		if out[i].ID == id {
+			fn(&out[i])
 		}
 	}
 	return out
 }
 
-// Delete drops the board of project. Its sessions are not touched.
-func Delete(boards []Board, project string) []Board {
+// SetState moves the board to state.
+func SetState(boards []Board, id string, state State, now time.Time) []Board {
+	return edit(boards, id, func(b *Board) {
+		if b.State != state {
+			b.State, b.Since = state, now
+		}
+	})
+}
+
+// SetKind saves the board (Saved) or lets it go back to Auto. An auto
+// board takes its automatic name again at the next save.
+func SetKind(boards []Board, id string, kind Kind) []Board {
+	return edit(boards, id, func(b *Board) { b.Kind = kind })
+}
+
+// Rename names the board and saves it: an auto board would take its
+// automatic name back at the next save.
+func Rename(boards []Board, id, name string) []Board {
+	return edit(boards, id, func(b *Board) { b.Name, b.Kind = strings.TrimSpace(name), Saved })
+}
+
+// Delete drops the board. Its sessions are not touched.
+func Delete(boards []Board, id string) []Board {
 	var out []Board
 	for _, b := range boards {
-		if b.Project != project {
+		if b.ID != id {
 			out = append(out, b)
 		}
 	}
 	return out
 }
 
-// Find returns the board of project.
-func Find(boards []Board, project string) (Board, bool) {
+// Find returns the board with the id.
+func Find(boards []Board, id string) (Board, bool) {
 	for _, b := range boards {
-		if b.Project == project {
+		if b.ID == id {
 			return b, true
 		}
 	}
@@ -212,16 +441,32 @@ func FindByName(boards []Board, name string) (Board, bool) {
 	return Board{}, false
 }
 
+// Holding returns the board that holds the session: an open one before a
+// suspended or closed one.
+func Holding(boards []Board, sessionID string) (Board, bool) {
+	for _, b := range Sorted(boards) {
+		if b.Has(sessionID) {
+			return b, true
+		}
+	}
+	return Board{}, false
+}
+
 // Sorted returns the boards in the order the list shows them: open ones
-// first, then suspended, then closed; within each, by name.
+// first, then suspended, then closed; within each, saved before auto, then
+// by name.
 func Sorted(boards []Board) []Board {
 	rank := map[State]int{Open: 0, Suspended: 1, Closed: 2}
 	out := append([]Board(nil), boards...)
 	sort.SliceStable(out, func(i, j int) bool {
-		if rank[out[i].State] != rank[out[j].State] {
-			return rank[out[i].State] < rank[out[j].State]
+		a, b := out[i], out[j]
+		if rank[a.State] != rank[b.State] {
+			return rank[a.State] < rank[b.State]
 		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+		if a.IsSaved() != b.IsSaved() {
+			return a.IsSaved()
+		}
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
 	})
 	return out
 }
@@ -232,7 +477,50 @@ type file struct {
 	Boards  []Board `json:"boards"`
 }
 
-const fileVersion = 1
+// fileVersion 2: boards of workspaces, with an id and a kind. Version 1
+// had one board per project.
+const fileVersion = 2
+
+// migrate turns boards of the first format, one per project with members
+// on any workspace, into one auto board per workspace.
+func migrate(old []Board) []Board {
+	var out []Board
+	for bi, b := range old {
+		if b.ID != "" {
+			out = append(out, b)
+			continue
+		}
+		var order []string
+		groups := map[string][]Member{}
+		for _, m := range b.Members {
+			if m.Project == "" {
+				m.Project, m.ProjectName = b.Project, b.Name
+			}
+			if _, ok := groups[m.Workspace]; !ok {
+				order = append(order, m.Workspace)
+			}
+			groups[m.Workspace] = append(groups[m.Workspace], m)
+		}
+		for k, ws := range order {
+			nb := Board{
+				ID:   fmt.Sprintf("%s-%d-%d", strconv.FormatInt(b.SavedAt.UnixNano(), 36), bi, k),
+				Kind: Auto, State: b.State, Since: b.Since, SavedAt: b.SavedAt,
+				Workspace: ws, Members: groups[ws],
+				Name: AutoName(groups[ws], ws),
+			}
+			if nb.State == "" {
+				nb.State = Closed
+			}
+			for _, l := range b.Layouts {
+				if l.Workspace == ws {
+					nb.Layouts = append(nb.Layouts, l)
+				}
+			}
+			out = append(out, nb)
+		}
+	}
+	return out
+}
 
 // Path is where boards are kept: data, not configuration.
 func Path() string { return filepath.Join(pathutil.DataDir(), "boards.json") }
@@ -259,6 +547,14 @@ func load() ([]Board, error) {
 	var f file
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, err
+	}
+	if f.Version < fileVersion {
+		// The first format is kept beside, once, before it is rewritten.
+		bak := Path() + ".v1.bak"
+		if _, err := os.Stat(bak); errors.Is(err, os.ErrNotExist) {
+			_ = os.WriteFile(bak, data, 0o644)
+		}
+		return migrate(f.Boards), nil
 	}
 	return f.Boards, nil
 }

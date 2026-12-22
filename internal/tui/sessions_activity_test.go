@@ -221,9 +221,9 @@ func TestActivityStarKeys(t *testing.T) {
 
 func TestActivityBoardsAreOpenedByTheirFeature(t *testing.T) {
 	var opened string
-	prevList, prevOpen := boardLister, boardOpener
-	t.Cleanup(func() { boardLister, boardOpener = prevList, prevOpen })
-	RegisterBoards(nil, func(a *App, b activity.Board) tea.Cmd { opened = b.Name; return nil })
+	prev := boardHooks
+	t.Cleanup(func() { boardHooks = prev })
+	RegisterBoards(BoardHooks{Open: func(a *App, b activity.Board) tea.Cmd { opened = b.Name; return nil }})
 
 	board := activity.Board{Name: "sprint-42", Projects: []string{"/home/u/acme-api"}, Sessions: 3, SavedAt: activityNow.Add(-time.Hour)}
 	app := newActivityApp(t, 160, 45, board)
@@ -459,5 +459,21 @@ func TestActivityScrollsToTheSelection(t *testing.T) {
 	app.View() // the offset follows the selection when the panel is drawn
 	if v.activityIdx != 0 || v.activityOffset != 0 {
 		t.Fatalf("g: index %d offset %d, want the top", v.activityIdx, v.activityOffset)
+	}
+}
+
+// With nothing to list, the panel still shows and says why, instead of
+// leaving the screen as if it were off.
+func TestActivityEmptyPanelShows(t *testing.T) {
+	no := false
+	cfg := config.Default()
+	cfg.Activity = config.ActivityConfig{OpenIdle: "30s", ShowStarred: &no, ShowClosed: &no}
+	app := newActivityAppWith(t, cfg, 116, 29)
+	if got := cardTitles(app); len(got) != 0 {
+		t.Fatalf("cards = %v, want none", got)
+	}
+	view := ansi.Strip(app.View())
+	if app.Sessions().activityRows() == 0 || !strings.Contains(view, "Activity") || !strings.Contains(view, "nothing open") {
+		t.Fatalf("the empty panel is hidden:\n%s", view)
 	}
 }

@@ -54,8 +54,8 @@ way to resume any of them in a fresh terminal.
   carry the number key that resumes them.
 - **Message a board** — `M` in the activity panel opens a box to write one
   message, over several lines if needed, and sends it to every open
-  session of the board under the cursor (on a session card: its project's
-  board, or that session alone). It goes through the inbox socket that
+  session of the board under the cursor (on a session card: the board that
+  holds the session, or that session alone). It goes through the inbox socket that
   [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging.md)
   opens in each session (claude 2.1.224 or later), so no window takes the
   focus. Each Claude reads it as a message from another session: it cannot
@@ -119,14 +119,16 @@ way to resume any of them in a fresh terminal.
   status line shows the same client badge in any terminal. The client is
   the folder under `~/clientes/`. Project names in claudio's lists carry
   the same colour, and `:color` picks it per project or per client.
-- **Boards** — every two minutes claudio saves, per project, the sessions
-  open in claudio windows and the layout of their workspaces. The activity
-  panel shows each board saved in its window of days as a card under its
-  project (`board acme-api  suspended`, `ws 3 · 3 sessions`). `b`, or Enter
-  on that card, opens the list: suspend a board to close its windows and end its
-  sessions, resume it later to reopen them on new, empty workspaces with
-  the same layout. A board whose windows went away without a suspend (a
-  reboot) stays in the list and resumes the same way. Needs i3.
+- **Boards** — put two or more claudio sessions (`[boards] min_sessions`)
+  on an i3 workspace of their own and claudio takes them as a board
+  (`acme-api · ws 3`), with their layout, and follows them as sessions
+  come and go. The activity panel shows it beside each project it touches;
+  `w` there saves it, so it stays until you forget it, while an unsaved
+  one is forgotten once closed for `[boards] auto_expire`. `b`, or Enter on the card, opens the list:
+  suspend a board to close its windows and end its sessions, resume it
+  later to reopen them on a new, empty workspace with the same layout. A
+  board whose windows went away without a suspend (a reboot) resumes the
+  same way. Needs i3.
 - **User-defined groups** — cluster auto-detected projects into your own
   cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
   Expand/collapse, member counts, multi-group membership.
@@ -241,11 +243,13 @@ verbatim.
 | `:ticket` | Show the tickets of the cursor's session |
 | `:ticket add KEY..` / `rm KEY..` / `main KEY` | Add or remove tickets, or make one the main ticket, keeping the summary |
 | `:color [#rrggbb\|reset]` | Pick the colour of the project under the cursor (`:color client …` for its whole client) |
-| `:board` | Boards of every project: resume, suspend, save, forget (also `b`) |
+| `:board` | Every board: resume, suspend, save, forget (also `b`) |
 | `:board suspend [name]` | Close the windows of the board under the cursor (or named) and end its sessions, after confirming |
-| `:board resume [name]` | Reopen the sessions of a board on new, empty workspaces with the saved layout |
-| `:board save [name]` | Save what is on screen now as the project's board, even when it is suspended |
+| `:board resume [name]` | Reopen the sessions of a board on a new, empty workspace with the saved layout |
+| `:board save [name]` / `:board unsave [name]` | Keep the board whatever its age, or make it auto again |
+| `:board rename <name>` | Name the board under the cursor, and save it |
 | `:board forget [name]` | Drop a board from the list; its sessions are not touched |
+| `:board delete [name]` | Close the windows of the board's open sessions, end them and drop the board, after confirming |
 | `:title <text>` | Set the title of the cursor's session; leading `KEY-123` words are its tickets |
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
@@ -263,10 +267,12 @@ verbatim.
 | `esc` / `h` / `backspace` | Back / cancel |
 | `↑↓` / `j k` | Navigate rows |
 | `d` | Describe the selected item (full card) |
-| `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save now, `x` forget) |
+| `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save / unsave, `x` forget, `D` close and delete) |
 | `Tab` | Home screen: move between the project list and the activity panel |
 | `B` | Activity panel: minimize every board to a square, or expand them back |
 | `M` | Activity panel: write one message to every open session of the board (or to the session); `Ctrl+S` sends it |
+| `w` | Activity panel: save the board under the cursor so it stays listed, or make it auto again |
+| `D` | Activity panel: close the windows of the board under the cursor, end its sessions and delete it, after confirming |
 | `s` | Star or unstar the session (session list, activity panel) |
 | `1`…`9` | Home screen: resume the starred session with that number |
 | `Shift+1`…`9` | Home screen: unstar the starred session with that number (US layout) |
@@ -310,11 +316,13 @@ notification daemon that invokes the default action on click; with dunst,
 `mouse_left_click = do_action, close_current` in `dunstrc`. The click only
 works while claudio is open.
 
-Boards are saved every two minutes while claudio runs:
+claudio looks for boards and saves them every two minutes while it runs:
 
 ```toml
 [boards]
-autosave = "2m"     # any Go duration of 30s or more; "off" turns it off
+autosave = "2m"       # how often: any Go duration of 30s or more; "off" turns it off
+min_sessions = 2      # claudio sessions alone on a workspace that make a board; 1 or more
+auto_expire = "3d"    # an auto board closed or suspended this long is forgotten; "0": never
 ```
 
 To disable notifications or use another notifier (no click then):
@@ -338,8 +346,8 @@ show_closed = true     # false: no closed sessions, whatever closed_idle says
 show_starred = true    # false: starred sessions only when open or recent
 ```
 
-Open boards are always shown; a suspended or closed board stays while its
-last save is within `closed_idle`.
+The panel shows every board, whatever `closed_idle` says: an auto board
+leaves it when `[boards] auto_expire` forgets it.
 
 Run `claudio init` to generate it with sensible defaults. The terminal autodetect
 walks `$CLAUDIO_TERMINAL → $TERM_PROGRAM → $PATH probe` in priority order.
@@ -439,31 +447,58 @@ claudio wm restore l.json my-board      # new workspace "N: my-board" prepared w
 
 ### Boards
 
-A board is one project's sessions that are open in claudio windows, on any
-workspace, with the layout of each of those workspaces. claudio saves them
-on its own while it runs (`[boards] autosave`) and keeps them in
-`~/.local/share/claudio/boards.json`.
+A board is a set of claudio sessions and the layout of their workspace.
+claudio looks at the screen on its own while it runs (`[boards] autosave`)
+and keeps the boards in `~/.local/share/claudio/boards.json`.
+
+- **Found:** an i3 workspace that holds two or more sessions opened from
+  claudio (`[boards] min_sessions`, which can be 1) and no other window
+  becomes an `auto` board, named after its
+  main project and the workspace (`acme-api · ws 3`). claudio's own window
+  does not count; a browser, a plain terminal or a `claude` started by
+  hand does, and two sessions beside it are not a board.
+- **Followed:** from then on the board follows its sessions. A session
+  moved onto its workspace joins it, one moved away leaves it, and other
+  windows are ignored. The board goes with its sessions when they all move
+  to another workspace.
+- **Saved:** `w` on its card in the activity panel (or in the list, or
+  `:board save`) keeps the board whatever its age; `w` again (`:board
+  unsave`) makes it auto again. `:board rename <name>` names the board
+  under the cursor and saves it. A saved board keeps following its
+  sessions while it is open.
+- **Forgotten:** an auto board closed for longer than `[boards]
+  auto_expire` (`"3d"` by default; `"0"`: never) is dropped from the panel
+  and the list. A saved one stays until `x` in the list or `:board forget`.
+- **Deleted:** `D` on its card in the activity panel (or in the list, or
+  `:board delete`) asks, then closes the windows of the board's open
+  sessions, wherever they are, waits for them to end and drops the board.
+  The conversations are kept. `x` drops the board and leaves its windows
+  open.
 
 | State | Meaning | Automatic saves |
 |---|---|---|
-| `open` | Its windows were on screen at the last save | Replace it with what is on screen |
+| `open` | Its windows were on screen at the last save | Follow its sessions |
 | `suspended` | Put away with `:board suspend` | Leave it alone |
 | `closed` | Its windows went away without a suspend: closed by hand, a crash, a reboot | Leave it alone |
 
 - **Suspend** saves the layout, closes every window of the board and waits
-  for the sessions to end; a session that outlives its window gets
+  for the sessions to end. An auto board is saved as well, so it is not
+  forgotten while it waits to be resumed; a session that outlives its window gets
   `SIGTERM`. The conversation is kept (Claude Code writes it as it goes),
   so `claude --resume` brings it back. A turn in progress is cut short and
   text typed but not sent is lost; the confirmation says how many sessions
   are working or waiting.
-- **Resume** rebuilds each saved workspace on a new, empty one
-  (`N: <project>`, lowest free number) and reopens the sessions that are
-  not running; each window takes its old place and size as it appears.
+- **Resume** rebuilds the saved workspace on a new, empty one
+  (`N: <name>`, lowest free number) and reopens the sessions that are not
+  running; each window takes its old place and size as it appears.
   Sessions that are running already stay where they are.
-- **A suspended or closed board is not overwritten** when sessions of its
-  project are opened by hand: its card counts them as `(+N open)`. Resume
-  the board to bring the rest back, or `:board save` to make what is open
-  the new board.
+- **A suspended or closed board is not overwritten** when some of its
+  sessions are opened by hand: resume the board to bring the rest back.
+  Sessions opened together on a workspace of their own make a new auto
+  board.
+- **Boards from earlier builds**, one per project, are split into one auto
+  board per workspace the first time this version reads `boards.json`; the
+  old file is kept as `boards.json.v1.bak`.
 
 ### `~/.config/claudio/commands.toml`
 
@@ -627,7 +662,9 @@ Installed scripts are updated by `claudio init`; an older claudio on the
   detected on your desktop.
 - **Boards hold only sessions opened from claudio** in an emulator that
   sets the window role (terminator). A session started by hand, or a new
-  session with no message yet, is not part of any board. A session
+  session with no message yet, is not part of any board, and on a
+  workspace it counts as another window. claudio tells its own window by
+  its title, `claudio`, which it sets when it starts. A session
   switched inside its window with `/resume` or `/clear` keeps the board
   entry of the session the window was opened for.
 - **Live sessions are never resumed, deleted or moved.** Two `claude`

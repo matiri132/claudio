@@ -8,13 +8,13 @@
 ╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
 claudio  ▸  :board
 
-▸ ● acme-api           open       ws 3           2 sessions                                                                                       saved 0s ago
+▸ ● acme-api · ws 3        open       auto   ws 3           2 sessions                                                                            saved 0s ago
 
-  acme-api  /home/u/acme-api
-    · 3             ACME-118 ACME-121 nightly ETL retries
-    · 3             Rotate TLS certificates
+  acme-api · ws 3  auto · acme-api
+    · 3             acme-api          ACME-118 ACME-121 nightly ETL retries
+    · 3             acme-api          Rotate TLS certificates
 
-
+  auto: it is forgotten 3d after it is closed or suspended; w saves it.
 
 
 
@@ -41,4 +41,4 @@ claudio  ▸  :board
 
 
 2 groups • 3 sessions • 0 live
-[↵] resume / focus • [S] suspend • [w] save now • [x] forget • [esc] back
+[↵] resume / focus • [S] suspend • [w] save / unsave • [x] forget • [D] close & delete • [esc] back

@@ -119,11 +119,10 @@ func TestBuildStarNumbersFollowDisplayOrder(t *testing.T) {
 	}
 }
 
-func TestBuildPlacesRecentBoardsUnderEachProject(t *testing.T) {
+func TestBuildPlacesBoardsUnderEachProject(t *testing.T) {
 	groups := []domain.Group{{Path: "/w/acme", Sessions: []domain.SessionSummary{session("a", time.Hour)}}}
 	boards := []Board{
 		{Name: "sprint-42", Projects: []string{"/w/acme", "/w/globex", "/w/acme"}, Sessions: 3, SavedAt: ago(2 * time.Hour)},
-		{Name: "stale", Projects: []string{"/w/acme"}, SavedAt: ago(20 * day)},
 	}
 	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, Boards: boards})
 	if len(got) != 2 {
@@ -196,19 +195,44 @@ func TestBuildHideStarred(t *testing.T) {
 	}
 }
 
-// Open boards always show; the others follow ClosedFor.
+// Every board listed shows, whatever ClosedFor says: the boards feature
+// forgets the old ones itself.
 func TestBuildBoardsByState(t *testing.T) {
 	groups := []domain.Group{{Path: "/w/acme", Sessions: []domain.SessionSummary{session("a", time.Hour)}}}
 	boards := []Board{
 		{Name: "open", Projects: []string{"/w/acme"}, State: "open", SavedAt: ago(20 * day)},
 		{Name: "suspended", Projects: []string{"/w/acme"}, State: "suspended", SavedAt: ago(5 * day)},
 	}
-	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, Boards: boards})
-	if want := []string{"a", "board:open"}; !equal(ids(got[0]), want) {
-		t.Fatalf("3d: %v, want %v", ids(got[0]), want)
+	for _, closedFor := range []time.Duration{2 * time.Hour, 3 * day} {
+		got := Build(groups, Options{Now: now, ClosedFor: closedFor, Boards: boards})
+		if want := []string{"a", "board:suspended", "board:open"}; !equal(ids(got[0]), want) { // newest save first
+			t.Fatalf("ClosedFor %v: %v, want %v", closedFor, ids(got[0]), want)
+		}
 	}
-	got = Build(groups, Options{Now: now, ClosedFor: 7 * day, Boards: boards})
-	if want := []string{"a", "board:suspended", "board:open"}; !equal(ids(got[0]), want) { // newest save first
-		t.Fatalf("7d: %v, want %v", ids(got[0]), want)
+}
+
+// A board that spans two projects shows under both and counts once.
+func TestBuildSavedBoardsAndSharedBoards(t *testing.T) {
+	groups := []domain.Group{
+		{Path: "/w/acme", Sessions: []domain.SessionSummary{session("a", time.Hour)}},
+		{Path: "/w/globex", Sessions: []domain.SessionSummary{session("g", time.Hour)}},
+	}
+	boards := []Board{
+		{ID: "1", Name: "old saved", Projects: []string{"/w/acme"}, State: "closed", Saved: true, SavedAt: ago(40 * day)},
+		{ID: "3", Name: "shared", Projects: []string{"/w/acme", "/w/globex"}, State: "open", SavedAt: ago(time.Minute)},
+	}
+	got := Build(groups, Options{Now: now, ClosedFor: 3 * day, Boards: boards})
+	byPath := map[string][]string{}
+	for _, p := range got {
+		byPath[p.Path] = ids(p)
+	}
+	if want := []string{"a", "board:shared", "board:old saved"}; !equal(byPath["/w/acme"], want) {
+		t.Errorf("acme = %v, want %v", byPath["/w/acme"], want)
+	}
+	if want := []string{"g", "board:shared"}; !equal(byPath["/w/globex"], want) {
+		t.Errorf("globex = %v, want %v", byPath["/w/globex"], want)
+	}
+	if c := Count(got); c.Boards != 2 {
+		t.Errorf("boards counted = %d, want 2", c.Boards)
 	}
 }

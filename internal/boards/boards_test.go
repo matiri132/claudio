@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -18,7 +19,10 @@ const (
 	idA = "aaaaaaaa-0000-4000-8000-000000000001"
 	idB = "bbbbbbbb-0000-4000-8000-000000000002"
 	idC = "cccccccc-0000-4000-8000-000000000003"
+	idD = "dddddddd-0000-4000-8000-000000000004"
 )
+
+var pol = Policy{MinSessions: 2, KeepAuto: 72 * time.Hour}
 
 func layoutOf(ws string, ids ...string) wm.Layout {
 	root := wm.Node{Split: "h", Percent: 1}
@@ -28,96 +32,227 @@ func layoutOf(ws string, ids ...string) wm.Layout {
 	return wm.Layout{Workspace: ws, Root: root}
 }
 
-func seenOf(project, ws string, ids ...string) Seen {
-	s := Seen{Project: project, Name: "acme", Layouts: []wm.Layout{layoutOf(ws, ids...)}}
+// project of each fixture session: A and B are acme's, C and D globex's.
+var projectOf = map[string][2]string{
+	idA: {"/p/acme", "acme"}, idB: {"/p/acme", "acme"},
+	idC: {"/p/globex", "globex"}, idD: {"/p/globex", "globex"},
+}
+
+// ws is a workspace at a save, with others windows that are not sessions.
+func ws(name string, others int, ids ...string) Seen {
+	l := layoutOf(name, ids...)
+	s := Seen{Workspace: name, Others: others, Layout: &l}
 	for _, id := range ids {
-		s.Members = append(s.Members, Member{ID: id, Cwd: project, Workspace: ws})
+		p := projectOf[id]
+		s.Members = append(s.Members, Member{ID: id, Cwd: p[0], Workspace: name, Project: p[0], ProjectName: p[1]})
 	}
 	return s
 }
 
-func TestReconcile(t *testing.T) {
-	// First save: a project on screen gets an open board.
-	boards := Reconcile(nil, []Seen{seenOf("/p/acme", "3", idA, idB)}, t0)
-	if len(boards) != 1 || boards[0].State != Open || len(boards[0].Members) != 2 || !boards[0].SavedAt.Equal(t0) {
-		t.Fatalf("first save = %+v", boards)
+func ids(b Board) []string {
+	var out []string
+	for _, m := range b.Members {
+		out = append(out, m.ID)
 	}
+	return out
+}
 
-	// The user closes one window: the next save follows the screen.
+func names(list []Board) []string {
+	var out []string
+	for _, b := range list {
+		out = append(out, b.Name+":"+string(b.State)+":"+string(b.Kind))
+	}
+	return out
+}
+
+// A workspace with two or more sessions and nothing else becomes an auto
+// board, named after its main project and the workspace; one session
+// alone, or sessions beside a browser, do not.
+func TestReconcileFindsBoards(t *testing.T) {
+	got := Reconcile(nil, []Seen{
+		ws("3", 0, idA, idB, idC),
+		ws("4: web", 1, idD, "x"), // a browser beside the sessions
+		ws("5", 0, idD),
+	}, t0, pol)
+	if len(got) != 1 {
+		t.Fatalf("boards = %v, want one from workspace 3", names(got))
+	}
+	b := got[0]
+	if b.Name != "acme · ws 3" || b.Kind != Auto || b.State != Open || b.Workspace != "3" || b.ID == "" {
+		t.Fatalf("board = %+v", b)
+	}
+	if !reflect.DeepEqual(ids(b), []string{idA, idB, idC}) || len(b.Layouts) != 1 {
+		t.Fatalf("members %v, layouts %+v", ids(b), b.Layouts)
+	}
+	if !reflect.DeepEqual(b.Projects(), []string{"/p/acme", "/p/globex"}) {
+		t.Errorf("projects = %v", b.Projects())
+	}
+	if b.Label() != "acme" {
+		t.Errorf("label = %q", b.Label())
+	}
+}
+
+// An open board follows its sessions: one that joins its workspace joins
+// the board, one that leaves leaves it, and windows that are not sessions
+// no longer matter.
+func TestReconcileFollowsSessions(t *testing.T) {
+	list := Reconcile(nil, []Seen{ws("3", 0, idA, idB)}, t0, pol)
+	id := list[0].ID
 	t1 := t0.Add(2 * time.Minute)
-	boards = Reconcile(boards, []Seen{seenOf("/p/acme", "3", idA)}, t1)
-	if len(boards[0].Members) != 1 || !boards[0].SavedAt.Equal(t1) {
-		t.Fatalf("second save = %+v", boards[0])
+	list = Reconcile(list, []Seen{ws("3", 2, idA, idC), ws("6", 0, idB)}, t1, pol)
+	if len(list) != 1 || list[0].ID != id || !reflect.DeepEqual(ids(list[0]), []string{idA, idC}) || !list[0].SavedAt.Equal(t1) {
+		t.Fatalf("after B left and C joined: %+v", list)
 	}
-
-	// Nothing on screen (closed by hand, reboot): closed, last save kept.
-	t2 := t1.Add(2 * time.Minute)
-	boards = Reconcile(boards, nil, t2)
-	if boards[0].State != Closed || !boards[0].Since.Equal(t2) || len(boards[0].Members) != 1 || !boards[0].SavedAt.Equal(t1) {
-		t.Fatalf("after closing = %+v", boards[0])
-	}
-
-	// One session of the closed board opened by hand: the board is frozen
-	// and keeps what it had.
-	boards = Reconcile(boards, []Seen{seenOf("/p/acme", "5", idC)}, t2.Add(time.Minute))
-	if boards[0].State != Closed || boards[0].Members[0].ID != idA {
-		t.Fatalf("frozen board changed: %+v", boards[0])
-	}
-
-	// An explicit save takes the screen and opens it again.
-	boards = SaveNow(boards, seenOf("/p/acme", "5", idC), t2.Add(2*time.Minute))
-	if boards[0].State != Open || boards[0].Members[0].ID != idC {
-		t.Fatalf("SaveNow = %+v", boards[0])
+	// The workspace was renamed and holds the sessions: the board goes
+	// with them, and its auto name too.
+	list = Reconcile(list, []Seen{ws("7: api", 0, idA, idC)}, t1.Add(time.Minute), pol)
+	if list[0].ID != id || list[0].Workspace != "7: api" || list[0].Name != "acme · ws 7" {
+		t.Fatalf("after the move: %+v", list[0])
 	}
 }
 
-func TestReconcileSparesABoardJustOpened(t *testing.T) {
-	boards := SetState([]Board{{Project: "/p/acme", State: Suspended, Since: t0}}, "/p/acme", Open, t0)
-	// Resumed: its windows are not on screen yet.
-	boards = Reconcile(boards, nil, t0.Add(10*time.Second))
-	if boards[0].State != Open {
-		t.Fatalf("a board resumed 10s ago was closed: %+v", boards[0])
+// Its windows gone, an open board is closed and kept; one just opened is
+// spared; suspended and closed boards are left alone even when their
+// sessions are open again.
+func TestReconcileClosesAndFreezes(t *testing.T) {
+	list := Reconcile(nil, []Seen{ws("3", 0, idA, idB)}, t0, pol)
+	if got := Reconcile(list, nil, t0.Add(30*time.Second), pol); got[0].State != Open {
+		t.Fatalf("a board just opened was closed: %+v", got[0])
 	}
-	boards = Reconcile(boards, nil, t0.Add(OpenGrace))
-	if boards[0].State != Closed {
-		t.Fatalf("after the grace period: %+v", boards[0])
+	t1 := t0.Add(5 * time.Minute)
+	list = Reconcile(list, nil, t1, pol)
+	if list[0].State != Closed || !list[0].Since.Equal(t1) || len(list[0].Members) != 2 {
+		t.Fatalf("board with no windows = %+v", list[0])
+	}
+	// One of its sessions open again with another: a new auto board, the
+	// closed one untouched.
+	list = Reconcile(list, []Seen{ws("8", 0, idA, idC)}, t1.Add(time.Minute), pol)
+	if len(list) != 2 || list[0].State != Closed || !reflect.DeepEqual(ids(list[0]), []string{idA, idB}) {
+		t.Fatalf("closed board changed: %v", names(list))
 	}
 }
 
-func TestReconcileLeavesSuspendedBoardsAlone(t *testing.T) {
-	boards := []Board{{Project: "/p/acme", Name: "acme", State: Suspended, Since: t0, Members: []Member{{ID: idA}}}}
-	got := Reconcile(boards, nil, t0.Add(time.Hour))
-	if !reflect.DeepEqual(got, boards) {
-		t.Errorf("suspended board changed: %+v", got)
+// Two open boards that want the same workspace: more members there wins,
+// then a saved board.
+func TestReconcileSharedWorkspace(t *testing.T) {
+	a := Board{ID: "a", Kind: Auto, State: Open, Since: t0, Workspace: "3", Members: []Member{{ID: idA}, {ID: idB}}}
+	s := Board{ID: "s", Kind: Saved, State: Open, Since: t0.Add(time.Second), Name: "mine", Workspace: "5", Members: []Member{{ID: idC}, {ID: idD}}}
+	now := t0.Add(10 * time.Minute)
+	// Every window moved to workspace 3: two of each board, the saved one
+	// wins the tie; the auto one has no workspace left and closes.
+	got := Reconcile([]Board{a, s}, []Seen{ws("3", 0, idA, idB, idC, idD)}, now, pol)
+	byID := map[string]Board{}
+	for _, b := range got {
+		byID[b.ID] = b
+	}
+	if byID["s"].State != Open || len(byID["s"].Members) != 4 || byID["s"].Name != "mine" {
+		t.Errorf("saved board = %+v", byID["s"])
+	}
+	if byID["a"].State != Closed {
+		t.Errorf("auto board = %+v", byID["a"])
 	}
 }
 
-func TestDeleteFindSorted(t *testing.T) {
-	boards := []Board{
-		{Project: "/p/z", Name: "zeta", State: Closed},
-		{Project: "/p/b", Name: "Beta", State: Open},
-		{Project: "/p/a", Name: "alpha", State: Suspended},
-		{Project: "/p/c", Name: "gamma", State: Open},
+// An auto board suspended or closed for longer than keepAuto is dropped;
+// a saved one never is.
+func TestReconcileExpiresAutoBoards(t *testing.T) {
+	old := t0.Add(-100 * time.Hour)
+	list := []Board{
+		{ID: "auto", Kind: Auto, State: Closed, Since: old},
+		{ID: "legacy", State: Suspended, Since: old}, // no kind: auto
+		{ID: "fresh", Kind: Auto, State: Closed, Since: t0.Add(-time.Hour)},
+		{ID: "saved", Kind: Saved, State: Closed, Since: old},
 	}
-	var names []string
-	for _, b := range Sorted(boards) {
-		names = append(names, b.Name)
+	var got []string
+	for _, b := range Reconcile(list, nil, t0, pol) {
+		got = append(got, b.ID)
 	}
-	if !reflect.DeepEqual(names, []string{"Beta", "gamma", "alpha", "zeta"}) {
-		t.Errorf("Sorted = %v", names)
+	if !reflect.DeepEqual(got, []string{"fresh", "saved"}) {
+		t.Errorf("kept %v, want fresh and saved", got)
 	}
-	if b, ok := FindByName(boards, " beta "); !ok || b.Project != "/p/b" {
+}
+
+// With MinSessions 1, a session alone on its workspace is a board; below 1
+// counts as 1, never as "every empty workspace".
+func TestReconcileMinSessions(t *testing.T) {
+	seen := []Seen{ws("3", 0, idA), ws("4", 1, idB), {Workspace: "5"}}
+	for _, min := range []int{1, 0, -2} {
+		got := Reconcile(nil, seen, t0, Policy{MinSessions: min})
+		if len(got) != 1 || got[0].Name != "acme · ws 3" {
+			t.Errorf("MinSessions %d: %v, want only workspace 3", min, names(got))
+		}
+	}
+	if got := Reconcile(nil, []Seen{ws("3", 0, idA, idB)}, t0, Policy{MinSessions: 3}); len(got) != 0 {
+		t.Errorf("MinSessions 3 took two sessions: %v", names(got))
+	}
+}
+
+// KeepAuto 0 keeps auto boards whatever their age.
+func TestReconcileKeepsAutoBoardsForever(t *testing.T) {
+	list := []Board{{ID: "auto", Kind: Auto, State: Suspended, Since: t0.Add(-1000 * time.Hour)}}
+	if got := Reconcile(list, nil, t0, Policy{MinSessions: 2}); len(got) != 1 {
+		t.Errorf("an auto board was dropped with KeepAuto 0: %v", got)
+	}
+}
+
+// A saved board keeps the name the user gave it; renaming saves an auto
+// board; letting it go gives it its automatic name back at the next save.
+func TestKindAndRename(t *testing.T) {
+	list := Reconcile(nil, []Seen{ws("3", 0, idA, idB)}, t0, pol)
+	id := list[0].ID
+	list = Rename(list, id, "  sprint 42 ")
+	if list[0].Name != "sprint 42" || !list[0].IsSaved() {
+		t.Fatalf("renamed = %+v", list[0])
+	}
+	list = Reconcile(list, []Seen{ws("3", 0, idA, idB)}, t0.Add(time.Minute), pol)
+	if list[0].Name != "sprint 42" {
+		t.Fatalf("a save renamed the saved board: %q", list[0].Name)
+	}
+	list = SetKind(list, id, Auto)
+	list = Reconcile(list, []Seen{ws("3", 0, idA, idB)}, t0.Add(2*time.Minute), pol)
+	if list[0].Name != "acme · ws 3" || list[0].IsSaved() {
+		t.Fatalf("back to auto = %+v", list[0])
+	}
+}
+
+func TestFindDeleteSortedHolding(t *testing.T) {
+	list := []Board{
+		{ID: "1", Name: "zeta", State: Closed, Members: []Member{{ID: idA}}},
+		{ID: "2", Name: "Beta", State: Open, Kind: Auto},
+		{ID: "3", Name: "alpha", State: Suspended},
+		{ID: "4", Name: "gamma", State: Open, Kind: Saved, Members: []Member{{ID: idA}}},
+	}
+	var got []string
+	for _, b := range Sorted(list) {
+		got = append(got, b.Name)
+	}
+	if !reflect.DeepEqual(got, []string{"gamma", "Beta", "alpha", "zeta"}) {
+		t.Errorf("Sorted = %v", got)
+	}
+	if b, ok := FindByName(list, " beta "); !ok || b.ID != "2" {
 		t.Errorf("FindByName = %+v %v", b, ok)
 	}
-	if _, ok := Find(Delete(boards, "/p/b"), "/p/b"); ok {
+	if b, ok := Holding(list, idA); !ok || b.ID != "4" {
+		t.Errorf("Holding = %+v %v, want the open board", b, ok)
+	}
+	if _, ok := Find(Delete(list, "2"), "2"); ok {
 		t.Error("Delete left the board")
+	}
+	if got := SetState(list, "3", Open, t0); got[2].State != Open || !got[2].Since.Equal(t0) || list[2].State != Suspended {
+		t.Errorf("SetState = %+v (and must not touch the input)", got[2])
 	}
 }
 
-func TestWorkspaces(t *testing.T) {
+func TestWorkspacesAndAutoName(t *testing.T) {
 	b := Board{Members: []Member{{Workspace: "3"}, {Workspace: ""}, {Workspace: "5"}, {Workspace: "3"}}}
 	if got := b.Workspaces(); !reflect.DeepEqual(got, []string{"3", "5"}) {
 		t.Errorf("Workspaces = %v", got)
+	}
+	m := []Member{{Project: "/p/x/web"}}
+	for ws, want := range map[string]string{"": "web", "docs": "web · ws docs", "12: api": "web · ws 12"} {
+		if got := AutoName(m, ws); got != want {
+			t.Errorf("AutoName(%q) = %q, want %q", ws, got, want)
+		}
 	}
 }
 
@@ -126,13 +261,16 @@ func TestStoreRoundTrip(t *testing.T) {
 	if got, err := Load(); err != nil || got != nil {
 		t.Fatalf("missing file: %v %v", got, err)
 	}
-	want := Reconcile(nil, []Seen{seenOf("/p/acme", "3", idA, idB)}, t0)
+	want := Reconcile(nil, []Seen{ws("3", 0, idA, idB)}, t0, pol)
 	if _, err := Update(func([]Board) []Board { return want }); err != nil {
 		t.Fatal(err)
 	}
 	got, err := Load()
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("Load = %+v, %v", got, err)
+	}
+	if data, _ := os.ReadFile(Path()); !strings.Contains(string(data), `"version": 2`) {
+		t.Errorf("file version: %s", data)
 	}
 	if err := os.WriteFile(Path(), []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
@@ -142,30 +280,85 @@ func TestStoreRoundTrip(t *testing.T) {
 	}
 }
 
+// A file of the first format, one board per project, is split into one
+// auto board per workspace, and kept beside once.
+func TestLoadMigratesTheFirstFormat(t *testing.T) {
+	testkit.Home(t)
+	v1 := `{"version":1,"boards":[{"project":"/p/acme","name":"acme","state":"suspended",
+	  "saved_at":"2026-12-10T10:00:00Z","since":"2026-12-10T11:00:00Z",
+	  "members":[{"id":"` + idA + `","cwd":"/p/acme","workspace":"3"},{"id":"` + idB + `","cwd":"/p/acme","workspace":"5"},
+	             {"id":"` + idC + `","cwd":"/p/acme","workspace":"3"}],
+	  "layouts":[{"workspace":"3","root":{"split":"h"}},{"workspace":"5","root":{"split":"v"}}]}]}`
+	if err := os.MkdirAll(strings.TrimSuffix(Path(), "/boards.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(), []byte(v1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("boards = %+v, want one per workspace", got)
+	}
+	a, b := got[0], got[1]
+	if a.Name != "acme · ws 3" || a.Kind != Auto || a.State != Suspended || !reflect.DeepEqual(ids(a), []string{idA, idC}) ||
+		len(a.Layouts) != 1 || a.Layouts[0].Root.Split != "h" || a.Members[0].Project != "/p/acme" || a.ID == "" {
+		t.Errorf("first = %+v", a)
+	}
+	if b.Name != "acme · ws 5" || b.Layouts[0].Root.Split != "v" || b.ID == a.ID {
+		t.Errorf("second = %+v", b)
+	}
+	if _, err := os.Stat(Path() + ".v1.bak"); err != nil {
+		t.Errorf("first format not kept: %v", err)
+	}
+	if _, err := Update(func(l []Board) []Board { return l }); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := Load(); !reflect.DeepEqual(again, got) {
+		t.Errorf("migrated boards changed on rewrite:\n%+v\n%+v", again, got)
+	}
+}
+
 // fakeWM is a window manager with every capability boards use.
 type fakeWM struct {
-	windows  []wm.Placement
-	closed   []string
-	restored []wm.Layout
-	names    []string
-	failNext bool
+	workspaces []wm.WorkspaceWindows
+	closed     []string
+	restored   []wm.Layout
+	names      []string
+	failNext   bool
 }
 
 func (f *fakeWM) Name() string            { return "fake" }
 func (f *fakeWM) Focus(wm.WindowID) error { return nil }
-func (f *fakeWM) Windows() ([]wm.Placement, error) {
-	return f.windows, nil
+func (f *fakeWM) Workspaces() ([]wm.WorkspaceWindows, error) {
+	return f.workspaces, nil
 }
 func (f *fakeWM) Close(w wm.WindowID) error {
 	f.closed = append(f.closed, w.Role)
 	return nil
 }
+
+// Snapshot puts each window on the workspace the fake lists it on.
 func (f *fakeWM) Snapshot(windows []wm.WindowID) ([]wm.Layout, error) {
-	var ids []string
+	want := map[string]bool{}
 	for _, w := range windows {
-		ids = append(ids, w.Role[len(wm.RolePrefix):])
+		want[w.Role] = true
 	}
-	return []wm.Layout{layoutOf("3", ids...)}, nil
+	var out []wm.Layout
+	for _, w := range f.workspaces {
+		var ids []string
+		for _, p := range w.Sessions {
+			if want[p.Window.Role] {
+				ids = append(ids, p.SessionID())
+			}
+		}
+		if len(ids) > 0 {
+			out = append(out, layoutOf(w.Name, ids...))
+		}
+	}
+	return out, nil
 }
 func (f *fakeWM) Restore(l wm.Layout, name string) (string, error) {
 	if f.failNext {
@@ -178,12 +371,19 @@ func (f *fakeWM) Restore(l wm.Layout, name string) (string, error) {
 	return ws, nil
 }
 
+func place(ws string, ids ...string) []wm.Placement {
+	var out []wm.Placement
+	for _, id := range ids {
+		out = append(out, wm.Placement{Window: wm.ForSession(id), Workspace: ws})
+	}
+	return out
+}
+
 func TestObserve(t *testing.T) {
-	f := &fakeWM{windows: []wm.Placement{
-		{Window: wm.ForSession(idA), Workspace: "3"},
-		{Window: wm.WindowID{Role: "claudio-unknown"}, Workspace: "3"},
-		{Window: wm.ForSession(idB), Workspace: "5"},
-		{Window: wm.ForSession(idA), Workspace: "4"}, // a second window of the same session
+	f := &fakeWM{workspaces: []wm.WorkspaceWindows{
+		{Name: "3", Sessions: append(place("3", idA), wm.Placement{Window: wm.WindowID{Role: "claudio-unknown"}, Workspace: "3"}), Home: true},
+		{Name: "5", Sessions: place("5", idB, idA), Others: 2}, // a second window of A
+		{Name: "7", Others: 1},
 	}}
 	lookup := func(id string) (Session, bool) {
 		switch id {
@@ -196,8 +396,15 @@ func TestObserve(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(seen) != 1 || len(seen[0].Members) != 2 || seen[0].Members[1].Workspace != "5" || len(seen[0].Layouts) != 1 {
+	if len(seen) != 2 || seen[0].Workspace != "3" || len(seen[0].Members) != 1 || seen[0].Others != 0 {
 		t.Fatalf("Observe = %+v", seen)
+	}
+	m := seen[1].Members
+	if len(m) != 1 || m[0].ID != idB || m[0].Project != "/p/acme" || m[0].ProjectName != "acme" || seen[1].Others != 2 {
+		t.Fatalf("workspace 5 = %+v", seen[1])
+	}
+	if seen[0].Layout == nil || seen[0].Layout.Workspace != "3" || seen[1].Layout == nil || seen[1].Layout.Workspace != "5" {
+		t.Errorf("layouts: %+v / %+v", seen[0].Layout, seen[1].Layout)
 	}
 	if _, err := Observe(focusOnly{}, lookup); !errors.Is(err, ErrNoWindowList) {
 		t.Errorf("manager without a window list: %v", err)
@@ -308,7 +515,7 @@ func TestResume(t *testing.T) {
 		Live:  func() (map[string]int, error) { return map[string]int{idB: 102}, nil },
 		Spawn: func(m Member) error { spawned = append(spawned, m.ID); return nil },
 	}
-	b := Board{Name: "acme", Members: []Member{{ID: idA}, {ID: idB}, {ID: idC}}, Layouts: []wm.Layout{
+	b := Board{Name: "acme · ws 3", Members: []Member{{ID: idA}, {ID: idB}, {ID: idC}}, Layouts: []wm.Layout{
 		layoutOf("3", idA, idB), layoutOf("5", idC),
 	}}
 	r, err := Resume(d, b)

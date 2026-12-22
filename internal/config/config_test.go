@@ -90,3 +90,19 @@ func TestActivityFromTOML(t *testing.T) {
 		t.Errorf("activity = %+v", c.Activity)
 	}
 }
+
+func TestBoardsConfig(t *testing.T) {
+	for in, want := range map[int]int{0: DefaultMinSessions, -1: DefaultMinSessions, 1: 1, 4: 4} {
+		if got := (BoardsConfig{MinSessions: in}).MinSessionsForBoard(); got != want {
+			t.Errorf("min_sessions %d = %d, want %d", in, got, want)
+		}
+	}
+	for in, want := range map[string]time.Duration{
+		"": DefaultAutoExpire, "0": 0, "never": 0, "12h": 12 * time.Hour, "7": 7 * 24 * time.Hour,
+		"1w": 7 * 24 * time.Hour, "soon": DefaultAutoExpire,
+	} {
+		if got := (BoardsConfig{AutoExpire: in}).AutoExpireAfter(); got != want {
+			t.Errorf("auto_expire %q = %v, want %v", in, got, want)
+		}
+	}
+}

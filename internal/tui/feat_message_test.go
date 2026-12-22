@@ -75,13 +75,12 @@ func ctrlS(app *App) {
 	run(app, cmd)
 }
 
-var acmeBoard = activity.Board{Name: "acme-api", Projects: []string{"/home/u/acme-api"}, Sessions: 3,
-	SessionIDs: []string{"a1", "a3", "gone"}, SavedAt: activityNow.Add(-time.Minute), State: "open",
+var acmeBoard = activity.Board{ID: "b1", Name: "acme-api", Projects: []string{"/home/u/acme-api"}, Sessions: 4,
+	SessionIDs: []string{"a1", "a2", "a3", "gone"}, SavedAt: activityNow.Add(-time.Minute), State: "open",
 	Workspaces: []string{"3"}, Note: "ws 3 · 3 sessions"}
 
 // M on a board writes one message, over several lines, to every open
-// session of the board: the saved ones still open and the ones open in its
-// project's row, which the next save adds (a2).
+// session of the board, and to no other session of its project.
 func TestMessageBoard(t *testing.T) {
 	got := stubSend(t, nil)
 	app := newActivityApp(t, 160, 45, acmeBoard)
@@ -119,8 +118,8 @@ func TestMessageBoard(t *testing.T) {
 	}
 }
 
-// A session card of a project with a board writes to the board; without
-// a board, to that session alone.
+// A session card writes to the board that holds the session; outside any
+// board, to that session alone.
 func TestMessageFromSessionCard(t *testing.T) {
 	stubSend(t, nil)
 	app := newActivityApp(t, 160, 45, acmeBoard)

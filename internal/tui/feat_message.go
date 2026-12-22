@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -20,8 +21,8 @@ import (
 
 // M in the activity panel: write one message and send it to every open
 // session of a board, through each session's inbox socket (see
-// internal/inbox). On a session card M takes the board of its project, or
-// the session alone when the project has none.
+// internal/inbox). On a session card M takes the board that holds the
+// session, or the session alone when no board does.
 
 // OpenMessageMsg asks the App to open the message box. The panel cannot
 // reach the App, so it returns this message, as it does for boards.
@@ -42,13 +43,8 @@ func (v *SessionsView) messageTarget() tea.Cmd {
 		return nil
 	}
 	board := it.entry.Board
-	if board == nil && it.project != nil {
-		for i := range it.project.Entries {
-			if b := it.project.Entries[i].Board; b != nil {
-				board = b
-				break
-			}
-		}
+	if board == nil {
+		board = v.panelBoardHolding(it.entry.Session.ID)
 	}
 
 	var msg OpenMessageMsg
@@ -60,7 +56,7 @@ func (v *SessionsView) messageTarget() tea.Cmd {
 		}
 		msg = OpenMessageMsg{Target: truncate(displayTitle(*s), 50), Recipients: []domain.SessionSummary{*s}}
 	} else {
-		msg = v.boardRecipients(*board, it.project)
+		msg = v.boardRecipients(*board)
 		if len(msg.Recipients) == 0 {
 			v.Info("board " + board.Name + " has no open session to write to")
 			return nil
@@ -69,20 +65,32 @@ func (v *SessionsView) messageTarget() tea.Cmd {
 	return func() tea.Msg { return msg }
 }
 
-// boardRecipients are the open sessions of a board: those saved in it and
-// those open in its project's row of the panel, which the next save adds.
-func (v *SessionsView) boardRecipients(b activity.Board, p *activity.Project) OpenMessageMsg {
-	ids := append([]string(nil), b.SessionIDs...)
-	if p != nil {
-		for _, e := range p.Entries {
-			if e.Session != nil && activity.Open(*e.Session) {
-				ids = append(ids, e.Session.ID)
+// panelBoardHolding is the board of the panel that holds the session: an
+// open one before the others.
+func (v *SessionsView) panelBoardHolding(id string) *activity.Board {
+	var found *activity.Board
+	for pi := range v.activityProjects {
+		for ei := range v.activityProjects[pi].Entries {
+			b := v.activityProjects[pi].Entries[ei].Board
+			if b == nil || !slices.Contains(b.SessionIDs, id) {
+				continue
+			}
+			if b.State == "open" {
+				return b
+			}
+			if found == nil {
+				found = b
 			}
 		}
 	}
+	return found
+}
+
+// boardRecipients are the open sessions of a board.
+func (v *SessionsView) boardRecipients(b activity.Board) OpenMessageMsg {
 	msg := OpenMessageMsg{Target: "board " + b.Name, Board: true}
 	seen := map[string]bool{}
-	for _, id := range ids {
+	for _, id := range b.SessionIDs {
 		if seen[id] {
 			continue
 		}
