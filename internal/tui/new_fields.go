@@ -12,6 +12,7 @@ import (
 
 	"github.com/matiri132/claudio/internal/launch"
 	"github.com/matiri132/claudio/internal/pathutil"
+	"github.com/matiri132/claudio/internal/tui/theme"
 )
 
 // Text fields of the :new wizard. The project name is one line at the
@@ -75,7 +76,7 @@ func (v *SessionsView) newNamePrompt() (label, help string) {
 		head += ", group: " + strings.Join(v.newInheritGroups, ", ")
 	}
 	head += "): "
-	label = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render(head)
+	label = lipgloss.NewStyle().Bold(true).Foreground(theme.Prompt).Render(head)
 	help = renderHelp("  •  [↵] next • [esc] cancel • [ctrl+d] change base")
 	return label, help
 }
@@ -95,7 +96,7 @@ func (v *SessionsView) renderNewTextCard() string {
 			strings.TrimSpace(v.newName.Value()) + `")`
 	}
 	rows := []string{
-		lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render(title),
+		lipgloss.NewStyle().Bold(true).Foreground(theme.Prompt).Render(title),
 		"",
 		v.newText.View(),
 	}

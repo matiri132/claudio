@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/matiri132/claudio/internal/tui/table"
+	"github.com/matiri132/claudio/internal/tui/theme"
 
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/mover"
@@ -196,7 +197,7 @@ func (v *SessionsView) handleMoveCreateKey(k tea.KeyMsg) tea.Cmd {
 
 // moveCreateLabel is the footer label of the new-folder field.
 func moveCreateLabel() string {
-	return lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("220")).Render("new folder: ")
+	return lipgloss.NewStyle().Bold(true).Foreground(theme.Prompt).Render("new folder: ")
 }
 
 func (v *SessionsView) commitMoveCreate() tea.Cmd {

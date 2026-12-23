@@ -144,7 +144,7 @@ func (o *commandsOverlay) View(width, height int) string {
 }
 
 func (o *commandsOverlay) HelpLine() string {
-	return "[↵] run in a new terminal • [e] edit commands.toml • [r] reload • [↑↓/jk] nav • [esc] back"
+	return hintLine(ScopeCommands)
 }
 
 // commandScopeDir is the directory saved commands apply to: the session
@@ -178,6 +178,13 @@ func parseCmdAdd(rest string) (name, run string, global bool, err error) {
 }
 
 func init() {
+	RegisterKeys(ScopeCommands,
+		Binding{Keys: "↵", Hint: "run in a new terminal", Help: "run the command in a new terminal, in the project's folder"},
+		Binding{Keys: "e", Hint: "edit commands.toml", Help: "open commands.toml in $EDITOR"},
+		Binding{Keys: "r", Hint: "reload", Help: "read commands.toml again"},
+		Binding{Keys: "↑↓/jk", Hint: "nav", Help: "move"},
+		Binding{Keys: "esc", Hint: "back", Help: "close"},
+	)
 	RegisterCommand(Command{
 		Names: []string{"cmd", "commands"},
 		Usage: ":cmd",

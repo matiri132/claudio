@@ -1,6 +1,6 @@
 # Extending the TUI
 
-Features plug into `internal/tui` through four extension points. Each one is
+Features plug into `internal/tui` through the extension points below. Each one is
 used from an `init()` in the feature's own file, so two features never edit
 the same lines. Logic lives in its own package under `internal/` and does
 not import `internal/tui`; only a thin `internal/tui/feat_<name>.go` does
@@ -30,12 +30,41 @@ func init() {
 
 The command appears in the help card by itself. Registering a verb or a key
 that already exists panics at start-up, so a clash fails the first test run.
-`Key` only fires in the project list and the session list.
+`Key` only fires in the project list and the session list; `KeyHint`, when
+set, is its short label in the footer of both lists.
+
+## Keys — `RegisterKeys`
+
+```go
+RegisterKeys(ScopeArtifacts,
+    Binding{Keys: "↵", Hint: "open", Help: "open with the desktop's default application"},
+    Binding{Keys: "D", Hint: "delete", Help: "delete the file, after asking", Danger: true},
+)
+```
+
+The key registry describes every key, per `Scope`; handling a key stays in
+the view's `Update`. Footers are drawn from it with `hintLine(scope)` or
+`hints(scopes, skip...)`, and the help card lists every scope as a section.
+`Hint` is the footer text (empty keeps the key out of the footer), `Help`
+the help card text, `Danger` draws the key in red, and `Tag` lets a footer
+leave the key out while it does not apply. A scope that is not one of the
+built-in ones becomes a section of its own, titled with its value.
+Describing the same keys twice in a scope panics.
+
+## Header — `RegisterHeaderPart`, `RegisterHeaderMetric`
+
+The first line of every screen holds the breadcrumb, the session counts and
+the rate limits. `RegisterHeaderPart` adds a segment after the counts (`""`
+hides it); `RegisterHeaderMetric` adds a `label value` pair on the right,
+before the rate limits, which the header drops first when the window is
+narrow. Both run on every render and must only read values computed
+elsewhere.
 
 ## Views — `Overlay`
 
-An `Overlay` replaces the body and the footer and keeps the banner,
-breadcrumb, toast and status bar. Return `nil` from `Update` to close it.
+An `Overlay` replaces the body and the footer and keeps the header, with
+its `Title()` as breadcrumb, and the toast. `HelpLine()` is the footer:
+draw it from the key registry, or return plain `[k] text • [k] text`. Return `nil` from `Update` to close it.
 Non-key messages (the result of the overlay's own commands, ticks) reach
 both the overlay and the list underneath. Implement `TextCapturer` when the
 overlay has a text input, so `:` is typed into it instead of opening
@@ -44,7 +73,7 @@ command mode.
 ## Panels above the project list — `RegisterMainPanel`
 
 A `MainPanel` returns the lines of a framed box for a width, or nil. The
-project list draws the panels between the banner and the table and gives
+project list draws the panels between the header and the table and gives
 the table the rows left; return `PanelsChangedMsg{}` from a command when a
 panel may have changed height. Panels are hidden below 30 rows.
 

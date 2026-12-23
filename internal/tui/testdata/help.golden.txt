@@ -1,68 +1,44 @@
-╭──────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
-│ Claude                                       ││ Cheatsheet                                                   ││ claudio                                      │
-│ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
-│ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
-│ Live:     0                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
-│ Sessions: 3                                  ││   <:q>         quit                                          ││                                              │
-│ Today:    0 tok                              ││                                                              ││                                              │
-╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-claudio  ▸  :help
+claudio  ▸  :help   0 open · 3 sessions                                                                                                today 0 tok   5h —   7d —
 ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                                                                                                                                                            │
-│  Help                                                                                                                                                      │
+│  Help   lines 1–36 of 67                                                                                                                                   │
 │                                                                                                                                                            │
-│  COMMANDS                                                                                                                                                  │
-│    :sessions        list project groups (default view)                                                                                                     │
-│    :trash           open trash bin                                                                                                                         │
-│    :roadmap         browse BACKLOG.md (flag with f, vote with +/-)                                                                                         │
-│    :rename <name>   rename project (or :rename "" to clear)                                                                                                │
-│    :move            move session under cursor to a new cwd (browser)                                                                                       │
-│    :move-to <cwd>   inline form of :move — skips the browser                                                                                               │
-│    :consolidate                                                                                                                                            │
-│  <cwd>              merge cursor project into <cwd> (parent dir typical)                                                                                   │
-│    :new             from :sessions → ask [s]ession/[p]roject; inside a project → new session                                                               │
-│    :delete          delete session under cursor (with confirm)                                                                                             │
-│    :group create N  create user-group                                                                                                                      │
-│    :group add N     add cursor project to group (Tab completes)                                                                                            │
-│    :group rm N      remove cursor project from group                                                                                                       │
-│    :group delete N  delete user-group (with confirm)                                                                                                       │
-│    :help            this help (same as ?)                                                                                                                  │
-│    :artifacts       files Claude wrote or edited in the session under the cursor                                                                           │
-│    :board [verb]    sessions sharing a workspace, with their layout (suspend, resume, save, unsave, rename <name>, forget, delete [name])                  │
-│    :color [#hex]    pick the project colour (client #hex for the whole client, reset)                                                                      │
-│    :cmd             saved shell commands for this project (:cmd add [-g] <name> :: <command>)                                                              │
-│    :handoff [KEY..                                                                                                                                         │
-│  ::] <focus>        continue one part of the cursor's session in a new session; KEY.. :: picks its tickets                                                 │
-│    :ticket                                                                                                                                                 │
-│  add|rm|main KEY    add or remove tickets of the session, or make one the main ticket                                                                      │
-│    :title <text>    set the session title (leading KEY-123 words become its tickets)                                                                       │
-│    :view            read the conversation of the session under the cursor (read-only)                                                                      │
-│    :activity [time] hide or show the activity panel; with a time (12h, 3d), how long closed sessions stay                                                  │
-│    :q / :quit       exit claudio                                                                                                                           │
-│                                                                                                                                                            │
-│  KEYS                                                                                                                                                      │
-│    ↵ / l            open / drill in / toggle user-group                                                                                                    │
-│    esc / h          back / cancel                                                                                                                          │
-│    ↑↓ / jk          navigate                                                                                                                               │
-│    d                describe selected                                                                                                                      │
-│    Tab              move between the projects and the activity panel                                                                                       │
-│    B                activity panel: minimize or expand every board                                                                                         │
-│    M                activity panel: message every open session of the board (or the session)                                                               │
-│    w                activity panel: save the board under the cursor so it stays listed, or unsave it                                                       │
-│    D                activity panel: close the windows of the board under the cursor and delete it, after asking                                            │
-│    s                star / unstar session (session list, activity panel)                                                                                   │
-│    1..9             resume the starred session with that number (home)                                                                                     │
-│    Shift+1..9       unstar the starred session with that number (US layout)                                                                                │
-│    c                create folder (in :move browser)                                                                                                       │
-│    r                refresh                                                                                                                                │
-│    :                command mode                                                                                                                           │
-│    Tab              autocomplete in command mode                                                                                                           │
-│    ?                this help                                                                                                                              │
-│    Ctrl+C           quit (safety)                                                                                                                          │
-│    a                artifacts of the session under the cursor                                                                                              │
-│    b                boards                                                                                                                                 │
-│    v                read the conversation of the session under the cursor                                                                                  │
+│  EVERYWHERE                                          x      drop the board from the list; its windows    h      parent folder                              │
+│  :       command mode; Tab completes                        stay                                         c      create a folder here                       │
+│  r       refresh                                     D      close the board's windows, end its           ↑↓/jk  move                                       │
+│  ctrl+c  quit                                               sessions and delete it, after asking         esc    cancel the move                            │
+│  ?       this help                                   ↑↓/jk  move                                                                                           │
+│                                                      esc    close (also q, h)                            CONFIRMATIONS                                     │
+│  PROJECT LIST                                                                                            y        do it                                    │
+│  ↵/l    open the project, or fold a user group       CONVERSATION                                        n/esc/h  cancel                                   │
+│  tab    go to the activity panel                     /        search what was said                                                                         │
+│  d      describe the project                         n/N      next / previous match                      HELP                                              │
+│  1..9   resume the starred session with that         t        expand or collapse Claude's reasoning      ↑↓/jk    scroll                                   │
+│         number                                       g/G      top / end                                  g/G      top / end                                │
+│  ⇧1..9  unstar the starred session with that         space/b  page down / up (also PgDn/PgUp,            ?/esc/h  close the help                           │
+│         number (US layout)                                    ctrl+d/ctrl+u)                                                                               │
+│  ↑↓/jk  move                                         ↑↓/jk    scroll                                     COMMANDS                                          │
+│                                                      r        read the transcript again                  :sessions           the project list (home)       │
+│  SESSION LIST                                        esc      close                                      :new                new session in the project,   │
+│  ↵/l    resume the session, or focus its window                                                                              or new project                │
+│  d      describe the session                         CONVERSATION SEARCH                                 :rename <name>      rename the project (""        │
+│  s      star or unstar the session                   ↵    search                                                             clears it)                    │
+│  esc/h  back to the projects                         esc  cancel the search                              :move               move the session to another   │
+│  ↑↓/jk  move                                                                                                                 folder (browser)              │
+│                                                      ARTIFACTS                                           :move-to <cwd>      move the session to <cwd>     │
+│  PROJECT AND SESSION LISTS                           ↵      open with the desktop's default              :consolidate <cwd>  merge the project into <cwd>  │
+│  a  files Claude wrote or edited in the session             application                                  :delete             send the session to the       │
+│  b  the board list                                   e      open in $EDITOR                                                  trash, after asking           │
+│  v  read the conversation of the session             f      only documents, or every file                :trash              the trash; Enter restores     │
+│                                                      r      read the transcript again                    :roadmap            BACKLOG.md; f flags, +/-      │
+│  ACTIVITY PANEL                                      ↑↓/jk  move; g/G first / last                                           vote                          │
+│  ↵          focus an open session's window,          esc    close                                        :group create|add|rm|delete N                     │
+│             resume a closed one                                                                                              user groups (Tab completes    │
+│  M          message the open sessions of the         SAVED COMMANDS                                                          the name)                     │
+│             session's board, or the session          ↵      run the command in a new terminal, in the    :q                  quit                          │
+│  d          describe the session                            project's folder                             :help               this help (same as ?)         │
+│  s          star or unstar the session               e      open commands.toml in $EDITOR                :artifacts          files Claude wrote or edited  │
+│  B          minimize every board, or expand them     r      read commands.toml again                                         in the session under the      │
 │                                                                                                                                                            │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-2 groups • 3 sessions • 0 live
-[? / esc / h] close
+[↑↓/jk] scroll • [g/G] top/end • [?/esc/h] close

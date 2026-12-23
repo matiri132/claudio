@@ -6,24 +6,16 @@ the way you actually think about them, resume from anywhere, and never lose a
 transcript again.
 
 ```
-╭─ Claude ───────────────╮ ╭─ Cheatsheet ──────────────────╮ ╭─ claudio ────────────────╮
-│ Claude                 │ │ Cheatsheet                    │ │ claudio                  │
-│ Used 5h:    (34%)      │ │   <?>          help / commands│ │   ___ ___ _   _ ___   │
-│ Used 7d:    (8%)       │ │   <:rename>    rename project │ │  / __|_ _| | | |_ _|  │
-│ Live:       2          │ │   <:group>     manage groups  │ │ | (__  | | | |_| || | │
-│ Sessions:   34         │ │   <:q>         quit           │ │  \___| |_|  \___/|___|│
-╰────────────────────────╯ ╰───────────────────────────────╯ ╰───────────────────────╯
-
-claudio ▸ :sessions
-┌─────────────────────────────────────────────────────────────────────────────────────┐
-│      PROJECT             WORKING DIR             SESSIONS  TURNS  TOKENS  LAST      │
-│ ▼    Clientes Craftech   (2 projects)                1/23   2282  749.0M  2m        │
-│   ●    yalo                ~/git/yalo                1/19   2021  690.0M  2m        │
-│        netwey/adb          ~/git/netwey/adb             4    261   59.1M  3d        │
-│      prometeo            ~/git/prometeo                 4    193   19.0M  1w        │
-│      group               ~/Documents/group              1     42   3.8M   5d        │
-└─────────────────────────────────────────────────────────────────────────────────────┘
-[↵/l] open • [d] describe • [r] refresh • [:] cmd • [↑↓/jk] nav
+claudio  ▸  :sessions   ! 1 needs you  ◐ 1 working  3 open · 34 sessions   5h ━━━─────── 34%   7d ━───────── 8%
+┌──────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│       PROJECT         WORKING DIR                 SESSIONS     TURNS     TOKENS     LAST             │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────│
+│ ▼     Clients         (2 projects)                2/23         2282      749.0M     2m               │
+│   !     acme-api        ~/clientes/acme/api       1/19         2021      690.0M     2m               │
+│   ◐     initech-web     ~/clientes/initech/web    1/4          261       59.1M      3d               │
+│       globex-infra    ~/git/globex-infra          4            193       19.0M      1w               │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────┘
+[↵/l] open • [tab] activity • [d] describe • [a] files • [b] boards • [v] read • [:] cmd • [?] help
 ```
 
 ## Why
@@ -73,8 +65,8 @@ way to resume any of them in a fresh terminal.
 - **Session status** — with `claudio hooks install` (run by `claudio init`)
   each running session reports what it is doing: `◐` working, `!` waiting for
   a permission or an answer, `✓` finished its turn. The project list shows
-  the most urgent status of its sessions and the status bar counts how many
-  are waiting for you.
+  the most urgent status of its sessions and the header counts how many
+  need you, are working or are done.
 - **Desktop notifications** — while claudio is open, a notification tells
   you when a session starts waiting for your answer or finishes its turn.
   Turn them off with `[notify] enabled = false`. On i3 and sway the title
@@ -145,13 +137,22 @@ way to resume any of them in a fresh terminal.
 - **Move session cwd** — `:move` opens an interactive directory picker with
   `c` to create a new folder; on confirm, the JSONL is moved to the new
   encoded project dir and every embedded `cwd` field is rewritten.
+- **Header** — one line on top of every screen: where you are, how many
+  sessions need you, are working or are done, how many are open, today's
+  tokens and the 5-hour and 7-day rate limits as bars with the time until
+  they reset. On a narrow window it drops the reset times, today's tokens,
+  the bars and the words, in that order.
 - **Command mode** — k9s-style `:command` prompt with Tab autocomplete (for
   `:group add/rm/delete <name>`), color-coded toasts (red error / yellow
-  warning / dim info) that don't overwrite the permanent status bar.
+  warning / dim info) below the body.
+- **Footer and help from one key list** — the footer shows the keys of what
+  has the focus and drops the least useful ones when the window is narrow;
+  keys that close windows or delete something are red. `?` lists every
+  key by where it works, and every command, in as many columns as fit.
 - **Vim keys** — `h j k l` mirror `←/↓/↑/→`. Arrows still work.
-- **Responsive layout** — banner and body box stretch with the terminal,
+- **Responsive layout** — the body box stretches with the terminal and
   flexible columns (PROJECT, WORKING DIR, TITLE) absorb extra horizontal
-  space. Banner hides cleanly when the terminal is too narrow or too short.
+  space.
 
 ## Installation
 
@@ -218,7 +219,7 @@ After `claudio init` ran:
    `:group create Clientes`. Tab autocompletes group names.
 6. `?` opens a help card with every command and keybinding.
 
-If your Pro/Max statusline gauges aren't showing in the Claude banner box,
+If the header shows `5h —` and `7d —` instead of the rate limits,
 check `claudio statusline status` — it should report the hook as installed and
 the most recent cached values. If not installed, run `claudio statusline install`.
 
@@ -643,8 +644,8 @@ Installed scripts are updated by `claudio init`; an older claudio on the
   X11 / Wayland desktops. macOS and Windows aren't supported.
 - **Real rate-limit numbers require a Claude.ai Pro / Max subscription.**
   On API-key plans the `rate_limits` field is absent from Claude's
-  status-line JSON and claudio falls back to an estimate (tagged `~est` in the
-  banner) computed from JSONL token totals against the configured cap.
+  status-line JSON and the header shows `5h —` and `7d —`. Values older
+  than five minutes are drawn in grey.
 - **The cap defaults (`220M`, `1B`) are guesses.** Anthropic doesn't publish
   exact per-plan caps. Tune `limit_5h` and `limit_7d` in `config.toml` to
   match what you observe.

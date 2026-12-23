@@ -1,12 +1,4 @@
-╭──────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
-│ Claude                                       ││ Cheatsheet                                                   ││ claudio                                      │
-│ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
-│ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
-│ Live:     3                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
-│ Sessions: 6                                  ││   <:q>         quit                                          ││                                              │
-│ Today:    —                                  ││                                                              ││                                              │
-╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-claudio  ▸  message ▸ board acme-api
+claudio  ▸  message ▸ board acme-api   ! 1 needs you  ◐ 1 working  ✓ 1 done  3 open · 6 sessions                                           today —   5h —   7d —
   To the 2 open sessions of board acme-api:
     ◐ working 3m     ACME-118 ACME-121 nightly ETL retries  /home/u/acme-api
     ! needs you 40s  ACME-130 rotate TLS certificates  /home/u/acme-api
@@ -40,5 +32,13 @@ claudio  ▸  message ▸ board acme-api
 
 
 
-3 groups • 6 sessions • 3 live • 1 waiting
+
+
+
+
+
+
+
+
+
 [ctrl+s] send • [↵] new line • [esc] cancel

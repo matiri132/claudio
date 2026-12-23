@@ -102,8 +102,7 @@ func TestRegisteredCommandRuns(t *testing.T) {
 }
 
 func TestRegisterCommandRejectsClashes(t *testing.T) {
-	saved := commandRegistry
-	t.Cleanup(func() { commandRegistry = saved })
+	keepRegistries(t)
 	run := func(*App, string) tea.Cmd { return nil }
 
 	mustPanic := func(name string, c Command) {
@@ -128,8 +127,7 @@ func TestRegisterCommandRejectsClashes(t *testing.T) {
 }
 
 func TestCommandKeyOnlyInListModes(t *testing.T) {
-	saved := commandRegistry
-	t.Cleanup(func() { commandRegistry = saved })
+	keepRegistries(t)
 	var got []string
 	RegisterCommand(Command{Names: []string{"zzz"}, Key: "z", Help: "test command", KeyHelp: "test key",
 		Run: func(_ *App, rest string) tea.Cmd { got = append(got, "ran:"+rest); return nil }})
@@ -145,8 +143,8 @@ func TestCommandKeyOnlyInListModes(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("command key fired outside a list mode: %q", got)
 	}
-	view := app.View()
-	if !strings.Contains(view, ":zzz") || !strings.Contains(view, "test command") || !strings.Contains(view, "test key") {
+	help := strings.Join(helpBodyLines(200), "\n")
+	if !strings.Contains(help, ":zzz") || !strings.Contains(help, "test command") || !strings.Contains(help, "test key") {
 		t.Error("registered command missing from the help card")
 	}
 }

@@ -1,12 +1,4 @@
-╭──────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
-│ Claude                                       ││ Cheatsheet                                                   ││ claudio                                      │
-│ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
-│ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
-│ Live:     0                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
-│ Sessions: 3                                  ││   <:q>         quit                                          ││                                              │
-│ Today:    0 tok                              ││                                                              ││                                              │
-╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-claudio  ▸  :board
+claudio  ▸  :board   0 open · 3 sessions                                                                                               today 0 tok   5h —   7d —
 
 ▸ ● acme-api · ws 3        open       auto   ws 3           2 sessions                                                                            saved 0s ago
 
@@ -40,5 +32,13 @@ claudio  ▸  :board
 
 
 
-2 groups • 3 sessions • 0 live
+
+
+
+
+
+
+
+
+
 [↵] resume / focus • [S] suspend • [w] save / unsave • [x] forget • [D] close & delete • [esc] back

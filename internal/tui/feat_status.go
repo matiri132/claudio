@@ -1,15 +1,13 @@
 package tui
 
 import (
-	"fmt"
-
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/status"
 )
 
 // Session status: what each live session is doing, from the status hooks
 // (internal/status). Shown as the glyph of the first column, as a count in
-// the status bar and as a row of the describe card.
+// the header and as a row of the describe card.
 
 const (
 	workingGlyph = "◐"
@@ -74,21 +72,6 @@ func init() {
 		}
 		return " "
 	}
-
-	RegisterStatusBarPart(func(groups []domain.Group) string {
-		waiting := 0
-		for _, g := range groups {
-			for _, s := range g.Sessions {
-				if s.Status == domain.StatusWaiting {
-					waiting++
-				}
-			}
-		}
-		if waiting == 0 {
-			return ""
-		}
-		return fmt.Sprintf("%d waiting", waiting)
-	})
 
 	RegisterSessionCardLines(func(s domain.SessionSummary) []CardLine {
 		if s.Status == "" {

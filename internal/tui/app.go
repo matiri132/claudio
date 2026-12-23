@@ -7,10 +7,12 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/metadata"
 	"github.com/matiri132/claudio/internal/pathutil"
+	"github.com/matiri132/claudio/internal/tui/theme"
 	"github.com/matiri132/claudio/internal/wm"
 )
 
@@ -400,19 +402,29 @@ func (a *App) cmdRename(line string, args []string) tea.Cmd {
 }
 
 var commandPromptStyle = lipgloss.NewStyle().
-	Foreground(lipgloss.Color("220")).
+	Foreground(theme.Prompt).
 	Bold(true)
+
+// footerText styles an overlay's footer. The built-in overlays draw theirs
+// from the key registry, already styled; a plain one is drawn faint.
+func footerText(s string) string {
+	if ansi.Strip(s) != s {
+		return s
+	}
+	return renderHelp(s)
+}
 
 func (a *App) View() string {
 	var content, footer string
 	if a.overlay != nil {
 		w, h := a.sessions.FrameBodySize()
 		content = a.sessions.FrameView(a.overlay.Title(), a.overlay.View(w, h))
-		footer = renderHelp(a.overlay.HelpLine())
+		footer = footerText(a.overlay.HelpLine())
 	} else {
 		content = a.sessions.ContentView()
 		footer = a.sessions.HelpLine()
 	}
+	footer = fitHints(footer, a.sessions.Width())
 	if a.commandMode {
 		footer = commandPromptStyle.Render(":") + a.command.View()
 	}
