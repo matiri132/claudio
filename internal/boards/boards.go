@@ -11,9 +11,9 @@
 // layout.
 //
 // Auto boards come and go: one that stays suspended or closed longer than
-// the activity panel keeps closed sessions is dropped. The user saves a
-// board to keep it; a saved board is never dropped on its own, and it
-// still follows its sessions while its windows are open.
+// [boards] auto_expire is dropped. The user saves a board to keep it; a
+// saved board is never dropped on its own, and it still follows its
+// sessions while its windows are open.
 //
 // Nothing here talks to the window manager directly: Observe, Suspend and
 // Resume go through internal/wm.
@@ -57,8 +57,7 @@ type Kind string
 
 const (
 	// Auto: claudio found it on a workspace. It is dropped once it has been
-	// suspended or closed for longer than the activity panel keeps closed
-	// sessions.
+	// suspended or closed for longer than [boards] auto_expire.
 	Auto Kind = "auto"
 	// Saved: the user kept it. It is never dropped on its own.
 	Saved Kind = "saved"
@@ -482,7 +481,10 @@ type file struct {
 const fileVersion = 2
 
 // migrate turns boards of the first format, one per project with members
-// on any workspace, into one auto board per workspace.
+// on any workspace, into one board per workspace. They come in saved:
+// the first format never dropped a board on its own, so as auto boards
+// every one closed for longer than [boards] auto_expire would vanish on
+// the first save after an upgrade.
 func migrate(old []Board) []Board {
 	var out []Board
 	for bi, b := range old {
@@ -504,7 +506,7 @@ func migrate(old []Board) []Board {
 		for k, ws := range order {
 			nb := Board{
 				ID:   fmt.Sprintf("%s-%d-%d", strconv.FormatInt(b.SavedAt.UnixNano(), 36), bi, k),
-				Kind: Auto, State: b.State, Since: b.Since, SavedAt: b.SavedAt,
+				Kind: Saved, State: b.State, Since: b.Since, SavedAt: b.SavedAt,
 				Workspace: ws, Members: groups[ws],
 				Name: AutoName(groups[ws], ws),
 			}
