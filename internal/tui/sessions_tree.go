@@ -575,10 +575,30 @@ func (v *SessionsView) treeLines(inner int) (lines []string, tops []int) {
 	}
 	tops = make([]int, len(v.treeRows))
 	for i, r := range v.treeRows {
+		if boardEdge(v.treeRows, i, i-1) {
+			lines = append(lines, "")
+		}
 		tops[i] = len(lines)
 		lines = append(lines, v.renderRow(r, inner, i == v.treeIdx && v.mode == modeGroups)...)
+		if boardEdge(v.treeRows, i, i+1) {
+			lines = append(lines, "")
+		}
 	}
 	return lines, tops
+}
+
+// boardEdge reports whether row i is a board and row j, the one above or
+// below it, is not: a blank line goes between them, so the boards of a
+// project stand apart from the project row and from its sessions. A board
+// at the very end of the tree gets one too.
+func boardEdge(rows []tree.Row, i, j int) bool {
+	if rows[i].Kind != tree.Board {
+		return false
+	}
+	if j < 0 {
+		return false
+	}
+	return j >= len(rows) || rows[j].Kind != tree.Board
 }
 
 func (v *SessionsView) emptyTreeText() string {

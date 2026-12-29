@@ -1,18 +1,18 @@
 claudio  ▸  :sessions   0 open · 3 sessions                                                                                            today 0 tok   5h —   7d —
 ╭─ Sessions ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── now ─╮
 │ ❯▾ initech-web  /home/u/initech-web                                                                                                                  1   20h │
+│                                                                                                                                                              │
 │    ▣ acme-api · ws 3 · open · auto                                                                                                         ws 3 · 2 sessions │
+│                                                                                                                                                              │
 │    ▌ ○ closed                                                                                                                                                │
 │    ▌ (untitled)                                                                                                                                          20h │
 │  ▾ acme-api  /home/u/acme-api                                                                                                                        2    2d │
+│                                                                                                                                                              │
 │    ▣ acme-api · ws 3 · open · auto                                                                                                         ws 3 · 2 sessions │
+│                                                                                                                                                              │
 │    ▌ ○ closed                                                                                                                                                │
 │    ▌ Rotate TLS certificates                                                                                                                              2d │
 │  ▸ History · 1 left out                                                                                                                                   3d │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │

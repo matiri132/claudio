@@ -15,7 +15,8 @@
   `closed_idle` until claudio exits.
 - Starred sessions are pinned on top, in the order they were starred; the
   number keys follow that order.
-- Boards are rows under each project they touch, before its sessions.
+- Boards are rows under each project they touch, before its sessions,
+  with a blank line above and below so they stand apart.
   Enter resumes a board on a new workspace, or takes you to it while it is
   open; `S` suspends it, `w` saves it, `D` closes and deletes it.
 - `D` on a session sends it to the trash, after asking.

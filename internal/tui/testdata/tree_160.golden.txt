@@ -4,7 +4,9 @@ claudio  ▸  :sessions   ! 1 needs you  ◐ 1 working  ✓ 1 unseen  3 open · 
 │    ▌  OPS-7  ○ closed  globex-infra                                                                                                                       ★1 │
 │    ▌ terraform state migration                                                                                                                           30d │
 │  ▾ acme-api  /home/u/acme-api                                                                                                                    ! 2/4    1m │
+│                                                                                                                                                              │
 │    ▣ acme-api · suspended · auto                                                                                                           ws 3 · 3 sessions │
+│                                                                                                                                                              │
 │    ▌  ACME-130  ! needs you 40s                                                                                                                              │
 │    ▌ rotate TLS certificates                                                                                                                        18% · 2m │
 │    ▌  ACME-118 +1  ◐ working 3m                                                                                                                              │
@@ -15,8 +17,6 @@ claudio  ▸  :sessions   ! 1 needs you  ◐ 1 working  ✓ 1 unseen  3 open · 
 │    ▌  WEB-42  ✓ done 2m                                                                                                                                      │
 │    ▌ landing page copy                                                                                                                              91% · 2m │
 │  ▸ History · 2 left out                                                                                                                                  20d │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │

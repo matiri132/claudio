@@ -142,7 +142,7 @@ way to resume any of them in a fresh terminal.
   on an i3 workspace of their own and claudio takes them as a board
   (`acme-api · ws 3`), with their layout, and follows them as sessions
   come and go. The tree lists it under each project it touches, before
-  the project's sessions; `w` there saves it, so it stays until you forget
+  the project's sessions and set apart by a blank line; `w` there saves it, so it stays until you forget
   it, while an unsaved one is forgotten once closed for `[boards]
   auto_expire`. `S` on its row suspends a board: its windows close and its
   sessions end. Enter resumes it later on a new, empty workspace with the
