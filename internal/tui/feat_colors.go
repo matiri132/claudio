@@ -171,10 +171,17 @@ func (p *colorPicker) View(width, height int) string {
 }
 
 func (p *colorPicker) HelpLine() string {
-	return "[↵] this project • [c] whole client • [r] back to the client colour • [↑↓/jk] nav • [esc] cancel"
+	return hintLine(ScopeColors)
 }
 
 func init() {
+	RegisterKeys(ScopeColors,
+		Binding{Keys: "↵", Hint: "this project", Help: "give the colour to this project"},
+		Binding{Keys: "c", Hint: "whole client", Help: "give the colour to every project of the client"},
+		Binding{Keys: "r", Hint: "back to the client colour", Help: "the project takes its client's colour again"},
+		Binding{Keys: "↑↓/jk", Hint: "nav", Help: "move"},
+		Binding{Keys: "esc", Hint: "cancel", Help: "close without changes"},
+	)
 	RegisterCommand(Command{
 		Names: []string{"color", "colour"},
 		Usage: ":color [#hex]",

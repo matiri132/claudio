@@ -22,6 +22,7 @@ import (
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/procs"
 	"github.com/matiri132/claudio/internal/terminal"
+	"github.com/matiri132/claudio/internal/tui/theme"
 	"github.com/matiri132/claudio/internal/wm"
 )
 
@@ -521,11 +522,11 @@ func plural(n int, one, many string) string {
 }
 
 var (
-	boardTitleStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("75")).Bold(true)
-	boardOpenStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("46"))
-	boardPausedStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("214"))
+	boardTitleStyle  = lipgloss.NewStyle().Foreground(theme.Working).Bold(true)
+	boardOpenStyle   = lipgloss.NewStyle().Foreground(theme.Live)
+	boardPausedStyle = lipgloss.NewStyle().Foreground(theme.Warn)
 	boardFaint       = lipgloss.NewStyle().Faint(true)
-	boardCursorStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("229")).Background(lipgloss.Color("57")).Bold(true)
+	boardCursorStyle = lipgloss.NewStyle().Foreground(theme.SelectedFg).Background(theme.SelectedBg).Bold(true)
 )
 
 const (
@@ -840,9 +841,9 @@ func minSessionsText(cfg config.Config) string {
 
 func (o *boardsOverlay) HelpLine() string {
 	if o.confirm != "" {
-		return "[y] yes • [n] no"
+		return hintLine(ScopeConfirm)
 	}
-	return "[↵] resume / focus • [S] suspend • [w] save / unsave • [x] forget • [D] close & delete • [esc] back"
+	return hintLine(ScopeBoards)
 }
 
 // boardTarget is the board a :board command acts on: the one named, else
@@ -902,6 +903,15 @@ func boardTarget(a *App, name string) (boards.Board, error) {
 }
 
 func init() {
+	RegisterKeys(ScopeBoards,
+		Binding{Keys: "↵", Hint: "resume / focus", Help: "resume the board on a new workspace, or focus it when open (also l, R)"},
+		Binding{Keys: "S", Hint: "suspend", Help: "close the board's windows and end its sessions, after asking", Danger: true},
+		Binding{Keys: "w", Hint: "save / unsave", Help: "save the board so it stays listed, or make it auto again"},
+		Binding{Keys: "x", Hint: "forget", Help: "drop the board from the list; its windows stay"},
+		Binding{Keys: "D", Hint: "close & delete", Help: "close the board's windows, end its sessions and delete it, after asking", Danger: true},
+		Binding{Keys: "↑↓/jk", Help: "move"},
+		Binding{Keys: "esc", Hint: "back", Help: "close (also q, h)"},
+	)
 	RegisterLoadedObserver(boardsSt.observe)
 	RegisterBoards(BoardHooks{
 		List: activityBoards,
@@ -918,7 +928,8 @@ func init() {
 		Usage:   ":board [verb]",
 		Help:    "sessions sharing a workspace, with their layout (suspend, resume, save, unsave, rename <name>, forget, delete [name])",
 		Key:     "b",
-		KeyHelp: "boards",
+		KeyHelp: "the board list",
+		KeyHint: "boards",
 		Run: func(a *App, rest string) tea.Cmd {
 			verb, arg, _ := strings.Cut(strings.TrimSpace(rest), " ")
 			if verb == "" {

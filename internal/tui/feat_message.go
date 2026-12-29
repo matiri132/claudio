@@ -17,6 +17,7 @@ import (
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/inbox"
 	"github.com/matiri132/claudio/internal/pathutil"
+	"github.com/matiri132/claudio/internal/tui/theme"
 )
 
 // M in the activity panel: write one message and send it to every open
@@ -138,7 +139,7 @@ func (o *messageOverlay) Title() string       { return "message ▸ " + o.msg.Ta
 func (o *messageOverlay) Init() tea.Cmd       { return nil } // the cursor does not blink
 func (o *messageOverlay) CapturingText() bool { return true }
 func (o *messageOverlay) HelpLine() string {
-	return "[ctrl+s] send • [↵] new line • [esc] cancel"
+	return hintLine(ScopeMessage)
 }
 
 func (o *messageOverlay) Update(msg tea.Msg) (Overlay, tea.Cmd) {
@@ -201,7 +202,7 @@ func (o *messageOverlay) View(width, height int) string {
 	inner := max(20, width-6)
 	o.text.SetWidth(inner)
 	o.text.SetHeight(boxRows)
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("212")).
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(theme.Accent).
 		Padding(0, 1).Render(o.text.View())
 	lines = append(lines, "")
 	for _, l := range strings.Split(box, "\n") {
@@ -262,4 +263,12 @@ func messageResult(m OpenMessageMsg, errs []error) ResultMsg {
 		return ResultMsg{Err: "message not sent: " + strings.Join(failed, "; ")}
 	}
 	return ResultMsg{Warn: fmt.Sprintf("message sent to %d of %d sessions; not to %s", sent, n, strings.Join(failed, "; "))}
+}
+
+func init() {
+	RegisterKeys(ScopeMessage,
+		Binding{Keys: "ctrl+s", Hint: "send", Help: "send the message to every session listed"},
+		Binding{Keys: "↵", Hint: "new line", Help: "new line"},
+		Binding{Keys: "esc", Hint: "cancel", Help: "close without sending"},
+	)
 }

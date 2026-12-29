@@ -57,7 +57,7 @@ func newActivityAppWith(t *testing.T, cfg config.Config, width, height int, boar
 	timeNow = func() time.Time { return activityNow }
 	prevProfile := lipgloss.ColorProfile()
 	lipgloss.SetColorProfile(termenv.Ascii)
-	// The banner's "Today" comes from an enricher this helper skips: start
+	// The header's "today" comes from an enricher this helper skips: start
 	// from "unknown" whatever an earlier test left there.
 	usageMu.Lock()
 	prevToday, prevKnown := usageToday, usageTodayKnown
@@ -418,8 +418,8 @@ func TestActivityCommand(t *testing.T) {
 	if !v.hideActivity || v.activityRows() != 0 || strings.Contains(app.View(), "Activity") {
 		t.Fatal(":activity must hide the panel")
 	}
-	if !strings.Contains(app.View(), "★: 1") {
-		t.Fatal("a hidden panel with starred sessions shows the ★ count in the status bar")
+	if !strings.Contains(strings.SplitN(app.View(), "\n", 2)[0], "★ 1") {
+		t.Fatal("a hidden panel with starred sessions shows the ★ count in the header")
 	}
 	press(app, "tab")
 	if v.activityFocus {

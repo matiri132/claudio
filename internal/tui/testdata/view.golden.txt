@@ -1,12 +1,4 @@
-╭──────────────────────────────────────────────╮╭──────────────────────────────────────────────────────────────╮╭──────────────────────────────────────────────╮
-│ Claude                                       ││ Cheatsheet                                                   ││ claudio                                      │
-│ Used 5h:  (—)                                ││   <?>          help / commands                               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮                          │
-│ Used 7d:  (—)                                ││   <:rename>    rename project                                ││ │  │  ├─┤│ ││ │││ │                          │
-│ Live:     0                                  ││   <:group>     manage groups                                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯                          │
-│ Sessions: 3                                  ││   <:q>         quit                                          ││                                              │
-│ Today:    0 tok                              ││                                                              ││                                              │
-╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
-claudio  ▸  :view  ▸  ACME-118 ACME-121 nightly ETL retries
+claudio  ▸  :view  ▸  ACME-118 ACME-121 nightly ETL retries   0 open · 3 sessions                                                      today 0 tok   5h —   7d —
   lines 1–26 of 26  •  reasoning collapsed
 
   > Add retries to the nightly ETL job.
@@ -40,5 +32,13 @@ claudio  ▸  :view  ▸  ACME-118 ACME-121 nightly ETL retries
 
 
 
-2 groups • 3 sessions • 0 live
+
+
+
+
+
+
+
+
+
 [/] search • [n/N] next/prev • [t] reasoning • [g/G] top/end • [space/b] page • [↑↓/jk] scroll • [esc] back

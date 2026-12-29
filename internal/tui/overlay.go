@@ -4,8 +4,8 @@ import tea "github.com/charmbracelet/bubbletea"
 
 // Overlay is a full-body view opened on top of the session list by a
 // command: a file list, a conversation reader, an editor of saved
-// commands. It keeps the banner, breadcrumb, toast and status bar of the
-// main view and replaces only the body and the footer help line.
+// commands. It keeps the header, with its title as breadcrumb, and the
+// toast of the main view and replaces only the body and the footer.
 //
 // A feature implements Overlay in its own file and opens it with
 // App.OpenOverlay, so adding a view never touches the mode switch of

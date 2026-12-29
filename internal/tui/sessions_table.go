@@ -256,14 +256,10 @@ func (v *SessionsView) tableViewportHeight() int {
 	return maxInt(5, v.height-v.listChrome()-v.activityRows())
 }
 
-// listChrome is the number of rows around the table: the banner (if
-// visible), the mode-header line, the body box border, the optional toast
-// line, the status bar, and the footer line.
+// listChrome is the number of rows around the table: the header, the body
+// box border, the toast and the footer, plus the panels above the table.
 func (v *SessionsView) listChrome() int {
-	chrome := 6 // mode header + toast + status + footer + safety
-	if v.bannerVisible() {
-		chrome += bannerHeight()
-	}
+	chrome := frameChrome + 1 // + a row of slack, as before the header
 	if v.shouldBoxBody() {
 		chrome += 2 // body box top + bottom border
 	}

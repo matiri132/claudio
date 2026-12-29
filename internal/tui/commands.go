@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -21,8 +22,11 @@ type Command struct {
 	// Key, when set, is a single key that runs the command with no
 	// arguments from the project list and the session list.
 	Key string
-	// KeyHelp describes Key in the KEYS section of the help card.
+	// KeyHelp describes Key in the help card.
 	KeyHelp string
+	// KeyHint is Key's short label in the footer of the lists; empty
+	// keeps the key out of the footer.
+	KeyHint string
 	// Run executes the command. rest is the text typed after the verb,
 	// trimmed, with inner spacing preserved.
 	Run func(a *App, rest string) tea.Cmd
@@ -66,6 +70,13 @@ func RegisterCommand(c Command) {
 		}
 	}
 	commandRegistry = append(commandRegistry, c)
+	if c.Key != "" {
+		help := c.KeyHelp
+		if help == "" {
+			help = c.Help
+		}
+		RegisterKeys(ScopeLists, Binding{Keys: c.Key, Hint: c.KeyHint, Help: help})
+	}
 }
 
 func lookupCommand(verb string) *Command {
@@ -97,24 +108,36 @@ func restOf(line string) string {
 	return strings.TrimSpace(parts[1])
 }
 
-// registeredHelpLines returns the help-card rows of the registered
-// commands and of their keys, in registration order.
-func registeredHelpLines() (cmds, keys []string) {
+// commandHelp is one row of the commands section of the help card.
+type commandHelp struct{ usage, help string }
+
+// builtinCommandHelp documents the verbs execCommand handles itself.
+var builtinCommandHelp = []commandHelp{
+	{":sessions", "the project list (home)"},
+	{":new", "new session in the project, or new project"},
+	{":rename <name>", "rename the project (\"\" clears it)"},
+	{":move", "move the session to another folder (browser)"},
+	{":move-to <cwd>", "move the session to <cwd>"},
+	{":consolidate <cwd>", "merge the project into <cwd>"},
+	{":delete", "send the session to the trash, after asking"},
+	{":trash", "the trash; Enter restores"},
+	{":roadmap", "BACKLOG.md; f flags, +/- vote"},
+	{":group create|add|rm|delete N", "user groups (Tab completes the name)"},
+	{":q", "quit"},
+}
+
+// commandHelpRows is every command for the help card: the built-in verbs,
+// then the registered commands in registration order.
+func commandHelpRows() []commandHelp {
+	rows := slices.Clone(builtinCommandHelp)
 	for _, c := range commandRegistry {
 		usage := c.Usage
 		if usage == "" {
 			usage = ":" + c.Names[0]
 		}
-		cmds = append(cmds, labelLine("  "+usage, c.Help))
-		if c.Key != "" {
-			desc := c.KeyHelp
-			if desc == "" {
-				desc = c.Help
-			}
-			keys = append(keys, labelLine("  "+c.Key, desc))
-		}
+		rows = append(rows, commandHelp{usage, c.Help})
 	}
-	return cmds, keys
+	return rows
 }
 
 func init() {

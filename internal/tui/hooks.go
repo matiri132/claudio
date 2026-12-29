@@ -115,16 +115,17 @@ var groupMarker = func(g domain.Group) string {
 	return " "
 }
 
-// statusBarParts add " • <text>" segments to the status bar of the list
-// views. A part that returns "" is skipped.
-var statusBarParts []func(groups []domain.Group) string
+// headerParts add segments after the counts of the header. A part that
+// returns "" is skipped. They run on every render, so they must only read
+// values computed elsewhere.
+var headerParts []func(groups []domain.Group) string
 
-// RegisterStatusBarPart adds a segment to the status bar.
-func RegisterStatusBarPart(fn func(groups []domain.Group) string) {
-	statusBarParts = append(statusBarParts, fn)
+// RegisterHeaderPart adds a segment to the header.
+func RegisterHeaderPart(fn func(groups []domain.Group) string) {
+	headerParts = append(headerParts, fn)
 }
 
-// MainPanel draws a box between the banner and the project list, shown in
+// MainPanel draws a box between the header and the project list, shown in
 // the project list only. It returns the box's lines, borders included, for
 // the given width, or nil to show nothing. It runs on every render and
 // must only read values computed elsewhere.
@@ -156,19 +157,15 @@ func (v *SessionsView) mainPanelLines() []string {
 	return out
 }
 
-// bannerMetrics are extra "Label: value" rows of the Claude box in the
-// banner, after the built-in ones. They are called on every render, so
-// they must only read values computed elsewhere.
-var bannerMetrics []func() (label, value string)
+// headerMetrics are "label value" segments on the right of the header,
+// before the rate limits. They are called on every render, so they must
+// only read values computed elsewhere.
+var headerMetrics []func() (label, value string)
 
-// RegisterBannerMetric adds a row to the Claude box of the banner.
-func RegisterBannerMetric(fn func() (label, value string)) {
-	bannerMetrics = append(bannerMetrics, fn)
+// RegisterHeaderMetric adds a metric to the header.
+func RegisterHeaderMetric(fn func() (label, value string)) {
+	headerMetrics = append(headerMetrics, fn)
 }
-
-// bannerHeight is the number of screen rows the banner takes: the title,
-// the four built-in metrics, the registered ones and the two borders.
-func bannerHeight() int { return 7 + len(bannerMetrics) }
 
 // displayTitle is the title shown for a session everywhere in the UI: the
 // user's own title when there is one, otherwise the one Claude generated.

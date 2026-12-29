@@ -220,16 +220,25 @@ func (o *artifactsOverlay) View(width, height int) string {
 }
 
 func (o *artifactsOverlay) HelpLine() string {
-	return "[↵] open • [e] edit in $EDITOR • [f] documents/all • [r] reload • [↑↓/jk] nav • [esc] back"
+	return hintLine(ScopeArtifacts)
 }
 
 func init() {
+	RegisterKeys(ScopeArtifacts,
+		Binding{Keys: "↵", Hint: "open", Help: "open with the desktop's default application"},
+		Binding{Keys: "e", Hint: "edit in $EDITOR", Help: "open in $EDITOR"},
+		Binding{Keys: "f", Hint: "documents/all", Help: "only documents, or every file"},
+		Binding{Keys: "r", Hint: "reload", Help: "read the transcript again"},
+		Binding{Keys: "↑↓/jk", Hint: "nav", Help: "move; g/G first / last"},
+		Binding{Keys: "esc", Hint: "back", Help: "close"},
+	)
 	RegisterCommand(Command{
 		Names:   []string{"artifacts", "art"},
 		Usage:   ":artifacts",
 		Help:    "files Claude wrote or edited in the session under the cursor",
 		Key:     "a",
-		KeyHelp: "artifacts of the session under the cursor",
+		KeyHelp: "files Claude wrote or edited in the session",
+		KeyHint: "files",
 		Run: func(a *App, _ string) tea.Cmd {
 			s := a.Sessions().CursorSession()
 			if s == nil {

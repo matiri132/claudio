@@ -1,12 +1,4 @@
-╭──────────────────────────────────╮╭──────────────────────────────────────────────╮╭──────────────────────────────────╮
-│ Claude                           ││ Cheatsheet                                   ││ claudio                          │
-│ Used 5h:  (—)                    ││   <?>          help / commands               ││ ╭─╮╷  ╭─╮╷ ╷┌─╮╷╭─╮              │
-│ Used 7d:  (—)                    ││   <:rename>    rename project                ││ │  │  ├─┤│ ││ │││ │              │
-│ Live:     3                      ││   <:group>     manage groups                 ││ ╰─╯╰─╴╵ ╵╰─╯└─╯╵╰─╯              │
-│ Sessions: 6                      ││   <:q>         quit                          ││                                  │
-│ Today:    —                      ││                                              ││                                  │
-╰──────────────────────────────────╯╰──────────────────────────────────────────────╯╰──────────────────────────────────╯
-claudio  ▸  :sessions
+claudio  ▸  :sessions   ! 1 needs you  ◐ 1 working  ✓ 1 done  3 open · 6 sessions                  today —   5h —   7d —
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │       PROJECT              WORKING DIR                               SESSIONS     TURNS     TOKENS        LAST       │
 │──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
@@ -16,9 +8,19 @@ claudio  ▸  :sessions
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│ Activity  open · starred · closed < 3d                           1 needs you · 1 working · 1 done · 3 open · 1 board │
+│ Activity  open · starred · closed < 3d                                                                       1 board │
 │ ■ acme-api  4 · /home/u/acme-api ─────────────────────────────────────────────────────────────────────────────────── │
 │ ▌  ACME-118 +1  ◐ working 3m                               ╭───────────────────────────────────────────────────────╮ │
 │ ▌ nightly ETL retries                            62% · 1m  │ ▣ board acme-api                     suspended · auto │ │
@@ -33,5 +35,4 @@ claudio  ▸  :sessions
 │ ▌  OPS-7  ○ closed                                     ★1                                                            │
 │ ▌ terraform state migration                           30d                                                            │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-3 groups • 6 sessions • 3 live • 1 waiting
-[↵] focus / resume • [M] message • [d] describe • [s] star • [B] min/max boards • [1-9] resume ★ • [tab/esc] projects • 
+[↵] focus / resume • [M] message • [d] describe • [s] star • [B] min/max boards • [1..9] resume ★ • [?] help

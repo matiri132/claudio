@@ -8,7 +8,7 @@ import (
 	"github.com/matiri132/claudio/internal/usage"
 )
 
-// Today's tokens in the banner: every token class of every assistant
+// Today's tokens in the header: every token class of every assistant
 // message written today, across all sessions and their subagents, counted
 // once per message id.
 
@@ -38,12 +38,12 @@ func init() {
 		usageMu.Unlock()
 	})
 
-	RegisterBannerMetric(func() (string, string) {
+	RegisterHeaderMetric(func() (string, string) {
 		usageMu.Lock()
 		defer usageMu.Unlock()
 		if !usageTodayKnown {
-			return "Today:", "—"
+			return "today", "—"
 		}
-		return "Today:", humanInt(usageToday.Total()) + " tok"
+		return "today", humanInt(usageToday.Total()) + " tok"
 	})
 }

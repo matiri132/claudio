@@ -16,6 +16,7 @@ import (
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/tui/table"
+	"github.com/matiri132/claudio/internal/tui/theme"
 )
 
 // The activity panel splits the home screen: projects on top, and below
@@ -191,18 +192,18 @@ func tableStyles(dimmed bool) table.Styles {
 	st := table.DefaultStyles()
 	st.Header = st.Header.
 		BorderStyle(lipgloss.NormalBorder()).
-		BorderForeground(lipgloss.Color("240")).
+		BorderForeground(theme.Border).
 		BorderBottom(true).
 		Bold(true)
 	if dimmed {
 		st.Selected = st.Selected.
-			Foreground(lipgloss.Color("252")).
-			Background(lipgloss.Color("238")).
+			Foreground(theme.Text).
+			Background(theme.DimSelectedBg).
 			Bold(false)
 	} else {
 		st.Selected = st.Selected.
-			Foreground(lipgloss.Color("229")).
-			Background(lipgloss.Color("57")).
+			Foreground(theme.SelectedFg).
+			Background(theme.SelectedBg).
 			Bold(true)
 	}
 	return st
@@ -535,12 +536,12 @@ func (v *SessionsView) activityRows() int {
 // ----- drawing -----
 
 var (
-	activityTitleStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("212"))
-	activitySelStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("229")).Background(lipgloss.Color("57")).Bold(true)
-	waitingStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
-	workingStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("75"))
-	doneStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("114"))
-	openStyle          = lipgloss.NewStyle().Foreground(lipgloss.Color("46"))
+	activityTitleStyle = lipgloss.NewStyle().Bold(true).Foreground(theme.Accent)
+	activitySelStyle   = lipgloss.NewStyle().Foreground(theme.SelectedFg).Background(theme.SelectedBg).Bold(true)
+	waitingStyle       = lipgloss.NewStyle().Foreground(theme.NeedsYou).Bold(true)
+	workingStyle       = lipgloss.NewStyle().Foreground(theme.Working)
+	doneStyle          = lipgloss.NewStyle().Foreground(theme.Done)
+	openStyle          = lipgloss.NewStyle().Foreground(theme.Live)
 	faintStyle         = lipgloss.NewStyle().Faint(true)
 )
 
@@ -577,9 +578,9 @@ func (v *SessionsView) renderActivity() string {
 	for len(body) < rows-2 {
 		body = append(body, "")
 	}
-	border := lipgloss.Color("240")
+	border := theme.Border
 	if v.activityFocus {
-		border = lipgloss.Color("212")
+		border = theme.Accent
 	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.NormalBorder()).
@@ -589,7 +590,8 @@ func (v *SessionsView) renderActivity() string {
 		Render(strings.Join(body, "\n"))
 }
 
-// activityTitle is the first row: what the panel lists, and the counts.
+// activityTitle is the first row: what the panel lists, its boards and
+// where the scroll is.
 func (v *SessionsView) activityTitle(inner int, overflow bool) string {
 	scope := "open"
 	if v.activityOpenIdle > 0 {
@@ -603,20 +605,10 @@ func (v *SessionsView) activityTitle(inner int, overflow bool) string {
 	}
 	left := activityTitleStyle.Render("Activity") + "  " + faintStyle.Render(scope)
 
+	// The counts of sessions are in the header; the panel adds what only
+	// it shows.
 	c := activity.Count(v.activityProjects)
 	var parts []string
-	if c.Waiting == 1 {
-		parts = append(parts, waitingStyle.Render("1 needs you"))
-	} else if c.Waiting > 1 {
-		parts = append(parts, waitingStyle.Render(fmt.Sprintf("%d need you", c.Waiting)))
-	}
-	if c.Working > 0 {
-		parts = append(parts, workingStyle.Render(fmt.Sprintf("%d working", c.Working)))
-	}
-	if c.Done > 0 {
-		parts = append(parts, doneStyle.Render(fmt.Sprintf("%d done", c.Done)))
-	}
-	parts = append(parts, faintStyle.Render(fmt.Sprintf("%d open", c.Open)))
 	if c.Boards > 0 {
 		parts = append(parts, faintStyle.Render(plural(c.Boards, "board", "boards")))
 	}
@@ -745,12 +737,12 @@ func boardBox(b *activity.Board, color string, w int, selected bool) []string {
 	in := w - 4 // borders and a space on each side
 	body1 := spread(l1, boardStateText(b.State)+" · "+boardKindText(b), in)
 	body2 := spread(faintStyle.Render(note), faintStyle.Render(when), in)
-	if color == "" {
-		color = "240"
+	frame := lipgloss.NewStyle().Foreground(theme.Border)
+	if color != "" {
+		frame = lipgloss.NewStyle().Foreground(lipgloss.Color(color))
 	}
-	frame := lipgloss.NewStyle().Foreground(lipgloss.Color(color))
 	if selected {
-		frame = lipgloss.NewStyle().Foreground(lipgloss.Color("212")).Bold(true)
+		frame = lipgloss.NewStyle().Foreground(theme.Accent).Bold(true)
 		body1 = activitySelStyle.Render(ansi.Strip(body1))
 		body2 = activitySelStyle.Render(ansi.Strip(body2))
 	}

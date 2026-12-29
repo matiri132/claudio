@@ -14,6 +14,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/matiri132/claudio/internal/tui/table"
+	"github.com/matiri132/claudio/internal/tui/theme"
 
 	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/claudefs"
@@ -45,7 +46,7 @@ type toastTickMsg time.Time
 type spinnerTickMsg time.Time
 
 // toastKind categorizes a transient message. Determines color and how long
-// the toast lingers above the status bar before clearing.
+// the toast lingers above the footer before clearing.
 type toastKind int
 
 const (
@@ -61,7 +62,7 @@ type toast struct {
 }
 
 // spinnerFrames are the standard Braille-spinner glyphs used widely in TUIs.
-// Rendered at the right edge of the status bar while a refresh is pending.
+// Rendered in the header while a refresh is pending.
 var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
 
 type resumeMsg struct {
@@ -88,30 +89,9 @@ const (
 	modeNew
 )
 
-var (
-	bannerBoxStyle = lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("240")).
-			Padding(0, 1).
-			Height(4)
-	bannerTitleStyle = lipgloss.NewStyle().
-				Bold(true).
-				Foreground(lipgloss.Color("212"))
-	bodyBorderStyle = lipgloss.NewStyle().
-			Border(lipgloss.NormalBorder()).
-			BorderForeground(lipgloss.Color("240"))
-	logoStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("87"))
-
-	// Banner palette: dim labels, cyan-bold values, blue-bold commands,
-	// and three-step traffic-light coloring for the rate-limit percentages.
-	metricLabelStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	metricValueStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("87")).Bold(true)
-	cmdStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("33")).Bold(true).Width(11)
-	pctOKStyle       = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Bold(true)
-	pctWarnStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Bold(true)
-	pctCritStyle     = lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Bold(true)
-	pctStaleStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("244")) // gray, no bold — signals stale data
-)
+var bodyBorderStyle = lipgloss.NewStyle().
+	Border(lipgloss.NormalBorder()).
+	BorderForeground(theme.Border)
 
 const (
 	moveSelectCurrentRow = "[ use this directory as destination ]"
@@ -140,24 +120,24 @@ const (
 )
 
 var (
-	liveDot = lipgloss.NewStyle().Foreground(lipgloss.Color("46")).Render(liveGlyph)
+	liveDot = lipgloss.NewStyle().Foreground(theme.Live).Render(liveGlyph)
 	idleDot = lipgloss.NewStyle().Faint(true).Render(idleGlyph)
 
 	cardBorder = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("57")).
+			BorderForeground(theme.Frame).
 			Padding(1, 2)
 	cardLabel = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("245")).
+			Foreground(theme.Muted).
 			Width(18)
-	cardValue = lipgloss.NewStyle().Foreground(lipgloss.Color("252"))
+	cardValue = lipgloss.NewStyle().Foreground(theme.Text)
 	cardTitle = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.Color("212")).
+			Foreground(theme.Accent).
 			MarginBottom(1)
 	cardWarn = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(lipgloss.Color("214")).
+			Foreground(theme.Warn).
 			MarginBottom(1)
 
 	// moveBorder wraps the directory picker to give it a floating look so
@@ -165,14 +145,14 @@ var (
 	// browsing a list of sessions).
 	moveBorder = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.Color("87")).
+			BorderForeground(theme.Picker).
 			Padding(0, 1)
 
 	starHotkeyStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("220")).
+			Foreground(theme.Prompt).
 			Bold(true)
 	starGlyphStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("220"))
+			Foreground(theme.Prompt)
 )
 
 type SessionsView struct {
@@ -229,6 +209,7 @@ type SessionsView struct {
 	displayRows         []displayRow
 	expandedGroups      map[string]bool
 	helpReturnTo        viewMode
+	helpOffset          int // first line of the help card on screen
 	lastBuiltMode       viewMode
 	tableInitialized    bool
 	cursorGroupPath     string
@@ -353,6 +334,9 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		// switch base, enter to commit). Same pattern as moveCreateMode.
 		if v.mode == modeNew {
 			return v, v.handleNewKey(m)
+		}
+		if v.mode == modeHelp && v.scrollHelp(m.String()) {
+			return v, nil
 		}
 		if v.mode == modeGroups && v.activityFocus {
 			if cmd, ok := v.handleActivityKey(m); ok {
@@ -851,18 +835,6 @@ func toastTickCmd() tea.Cmd {
 func spinnerTickCmd() tea.Cmd {
 	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg { return spinnerTickMsg(t) })
 }
-
-// bannerMinWidth and bannerMinHeight are the dimensions below which we hide
-// the banner. Width: at 30/40/30 split below 100 cols, individual boxes
-// would have to wrap their content lines (logo glyphs, cheatsheet command
-// lines, metric strings). Height: below ~24 rows the banner crowds the
-// table to a useless number of rows; better to hide and let the table
-// breathe. Either condition triggers a clean hide instead of partial
-// rendering.
-const (
-	bannerMinWidth  = 100
-	bannerMinHeight = 24
-)
 
 func loadSessionsCmd(owner map[string]string) tea.Cmd {
 	return func() tea.Msg {

@@ -265,18 +265,33 @@ func (o *viewOverlay) View(width, height int) string {
 
 func (o *viewOverlay) HelpLine() string {
 	if o.searching {
-		return "[↵] search • [esc] cancel"
+		return hintLine(ScopeSearch)
 	}
-	return "[/] search • [n/N] next/prev • [t] reasoning • [g/G] top/end • [space/b] page • [↑↓/jk] scroll • [esc] back"
+	return hintLine(ScopeView)
 }
 
 func init() {
+	RegisterKeys(ScopeView,
+		Binding{Keys: "/", Hint: "search", Help: "search what was said"},
+		Binding{Keys: "n/N", Hint: "next/prev", Help: "next / previous match"},
+		Binding{Keys: "t", Hint: "reasoning", Help: "expand or collapse Claude's reasoning"},
+		Binding{Keys: "g/G", Hint: "top/end", Help: "top / end"},
+		Binding{Keys: "space/b", Hint: "page", Help: "page down / up (also PgDn/PgUp, ctrl+d/ctrl+u)"},
+		Binding{Keys: "↑↓/jk", Hint: "scroll", Help: "scroll"},
+		Binding{Keys: "r", Help: "read the transcript again"},
+		Binding{Keys: "esc", Hint: "back", Help: "close"},
+	)
+	RegisterKeys(ScopeSearch,
+		Binding{Keys: "↵", Hint: "search", Help: "search"},
+		Binding{Keys: "esc", Hint: "cancel", Help: "cancel the search"},
+	)
 	RegisterCommand(Command{
 		Names:   []string{"view", "v"},
 		Usage:   ":view",
 		Help:    "read the conversation of the session under the cursor (read-only)",
 		Key:     "v",
-		KeyHelp: "read the conversation of the session under the cursor",
+		KeyHelp: "read the conversation of the session",
+		KeyHint: "read",
 		Run: func(a *App, _ string) tea.Cmd {
 			s := a.Sessions().CursorSession()
 			if s == nil {

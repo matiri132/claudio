@@ -84,7 +84,7 @@ func startHandoff(cfg config.Config, s domain.SessionSummary, focus string) tea.
 }
 
 func init() {
-	RegisterStatusBarPart(func([]domain.Group) string {
+	RegisterHeaderPart(func([]domain.Group) string {
 		handoffMu.Lock()
 		defer handoffMu.Unlock()
 		switch handoffRunning {

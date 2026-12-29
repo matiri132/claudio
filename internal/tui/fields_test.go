@@ -12,8 +12,7 @@ import (
 // The command line takes a paste with accents and colons, and a long line
 // keeps its end, where the cursor is, on screen.
 func TestCommandLineTakesPasteAndScrolls(t *testing.T) {
-	saved := commandRegistry
-	t.Cleanup(func() { commandRegistry = saved })
+	keepRegistries(t)
 	var got []string
 	RegisterCommand(Command{Names: []string{"zzz"}, Help: "test command",
 		Run: func(_ *App, rest string) tea.Cmd { got = append(got, rest); return nil }})

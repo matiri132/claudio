@@ -62,8 +62,8 @@ func TestStatusOfDeadSessionIsNotShown(t *testing.T) {
 	}
 	send(app, loadSessionsCmd(nil)())
 	view := app.View()
-	if strings.Contains(view, "waiting") {
-		t.Errorf("status bar reports a waiting session that is not running:\n%s", view)
+	if strings.Contains(view, "needs you") {
+		t.Errorf("header reports a waiting session that is not running:\n%s", view)
 	}
 }
 
@@ -87,8 +87,8 @@ func TestStatusOfLiveSessionIsShown(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(status.Dir(), id), []byte("waiting\n"), 0o644)
 	send(app, loadSessionsCmd(nil)())
 
-	if view := app.View(); !strings.Contains(view, "1 waiting") {
-		t.Errorf("status bar does not count the waiting session:\n%s", view)
+	if view := app.View(); !strings.Contains(view, waitingGlyph+" 1 needs you") {
+		t.Errorf("header does not count the waiting session:\n%s", view)
 	}
 	// A project with a live session sorts first, so acme-api is row 0.
 	if view := app.View(); !strings.Contains(view, "│ "+waitingGlyph+" ") {
