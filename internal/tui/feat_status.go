@@ -6,7 +6,7 @@ import (
 )
 
 // Session status: what each live session is doing, from the status hooks
-// (internal/status). Shown as the glyph of the first column, as a count in
+// (internal/status). Shown in each session row of the tree, as counts in
 // the header and as a row of the describe card.
 
 const (
@@ -42,36 +42,6 @@ func init() {
 			}
 		}
 	})
-
-	sessionMarker = func(s domain.SessionSummary) string {
-		if g := statusGlyph(s.Status); g != "" {
-			return g
-		}
-		if s.Live {
-			return liveGlyph
-		}
-		return idleGlyph
-	}
-
-	// A project shows the most urgent thing among its sessions: someone
-	// waiting for an answer beats work in progress, which beats a finished
-	// turn nobody looked at.
-	groupMarker = func(g domain.Group) string {
-		best := ""
-		rank := map[string]int{domain.StatusWaiting: 3, domain.StatusWorking: 2, domain.StatusDone: 1}
-		for _, s := range g.Sessions {
-			if rank[s.Status] > rank[best] {
-				best = s.Status
-			}
-		}
-		if glyph := statusGlyph(best); glyph != "" {
-			return glyph
-		}
-		if g.LiveSessions > 0 {
-			return liveGlyph
-		}
-		return " "
-	}
 
 	RegisterSessionCardLines(func(s domain.SessionSummary) []CardLine {
 		if s.Status == "" {

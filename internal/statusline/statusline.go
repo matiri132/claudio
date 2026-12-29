@@ -43,6 +43,11 @@ type Data struct {
 	ContextWindow struct {
 		UsedPercentage float64 `json:"used_percentage"`
 	} `json:"context_window"`
+	// Cost is per session: what the session has cost so far, as Claude
+	// Code computes it. Absent from older Claude Code versions.
+	Cost *struct {
+		TotalCostUSD float64 `json:"total_cost_usd"`
+	} `json:"cost"`
 	Model struct {
 		DisplayName string `json:"display_name"`
 	} `json:"model"`

@@ -30,7 +30,7 @@ func TestCmdAddAndRun(t *testing.T) {
 	}
 
 	app := newTestApp(t)
-	press(app, "j") // project acme-api under the cursor
+	selectRow(t, app, "p:/home/u/acme-api")
 
 	if exec1(t, app, "cmd add broken"); !strings.Contains(app.View(), ":cmd add [-g] <name> :: <command>") {
 		t.Error("malformed add must show the usage")

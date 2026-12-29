@@ -1,8 +1,11 @@
-claudio  ▸  :sessions  ▸  /home/u/initech-web   0 open · 3 sessions                                                                    today 0 tok   5h —   7d —
-┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│     PROJECT         WORKING DIR                   TICKET             TITLE                             MODEL             CTX    TURNS   TOKENS      LAST     │
-│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ ·   initech-web     /home/u/initech-web                              (untitled)                        fable-5-2         —      2       20.0k       20h      │
+claudio  ▸  :projects   0 open · 3 sessions                                                                                            today 0 tok   5h —   7d —
+╭─ Projects ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── 2 projects ─╮
+│                                                                                                                              SESSIONS   TURNS   TOKENS  LAST │
+│ ❯▾ CLIENTS ACME · 1 project                                                                                                         2       3    80.0k    2d │
+│    ▌ acme-api  /home/u/acme-api                                                                                                     2       3    80.0k    2d │
+│                                                                                                                                                              │
+│    Other projects                                                                                                                                            │
+│    initech-web  /home/u/initech-web                                                                                                 1       2    20.0k   20h │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
@@ -38,7 +41,5 @@ claudio  ▸  :sessions  ▸  /home/u/initech-web   0 open · 3 sessions        
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-[↵/l] resume • [d] describe • [s] star • [esc/h] back • [a] files • [b] boards • [v] read • [:] cmd • [?] help
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+[↵/l] open • [tab] tree • [d] describe • [a] files • [b] boards • [v] read • [:] cmd • [?] help

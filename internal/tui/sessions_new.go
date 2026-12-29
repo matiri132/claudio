@@ -15,68 +15,56 @@ import (
 	"github.com/matiri132/claudio/internal/mover"
 	"github.com/matiri132/claudio/internal/pathutil"
 	"github.com/matiri132/claudio/internal/terminal"
+	"github.com/matiri132/claudio/internal/tree"
 )
 
-// RequestNew opens the new-project name prompt. The default base directory
-// is computed by walking up one level from the "shortest" project path
-// under the cursor:
-//   - Auto-group:  filepath.Dir(group.Path)
-//   - User-group:  filepath.Dir(shortest member path)
-//   - Detail view: filepath.Dir(selected group.Path)
-//
-// The intent is that new projects land alongside their siblings under the
-// same parent directory rather than nested inside an existing project.
-// Ctrl+D from the prompt opens the directory picker so the user can
-// override.
-//
-// The cursor context also seeds user-group inheritance: the new project
-// joins the same user-group(s) as the cursor's item, so launching :new
-// from inside a group bucket keeps the new entry visually grouped without
-// a separate `:group add` step.
+// RequestNew starts :new from the row under the cursor. On a session it
+// asks for the task of a new session in the same project; on a project or
+// a board it asks whether a session or a new project is meant; on a client
+// a new project goes next to the client's projects. New projects land
+// alongside their siblings, never inside a project; Ctrl+D from the
+// prompt opens the directory picker to choose another place.
 func (v *SessionsView) RequestNew() error {
+	if !v.inList() {
+		return fmt.Errorf(":new only works from the session tree or the project table")
+	}
 	var (
 		base       string
-		inherit    []string
 		hostingPrj *domain.Group // non-nil when there's an existing project the user could drop a session into
+		inProject  bool          // the cursor is on a session: :new means a new session in its project
 	)
-	// Remember where the user invoked `:new` from — the project-list
-	// (modeGroups) is ambiguous (session-here vs new-project), but the
-	// session-list of a project (modeDetail) is not (always a new
-	// session). We branch on this after settling base/inherit below.
-	origin := v.mode
-	switch v.mode {
-	case modeGroups:
-		if g := v.CursorGroup(); g != nil {
-			base = filepath.Dir(g.Path)
-			if v.meta != nil {
-				inherit = v.meta.ProjectGroups(g.Path)
-			}
-			hostingPrj = g
-		} else if ug := v.CursorUserGroup(); ug != nil {
-			shortest := shortestMemberPath(ug)
-			if shortest != "" {
-				base = filepath.Dir(shortest)
-			} else {
-				base = configuredDefaultBase(v.cfg)
-			}
-			inherit = []string{ug.Name}
-		} else {
-			// No cursor → fall back to the configured default base so
-			// `:new` always works, even from an empty view.
-			base = configuredDefaultBase(v.cfg)
+	var inherit []string // user groups the new project joins
+	r := v.treeCursor()
+	switch {
+	case v.tableUserGroup() != nil:
+		// A new project of a user group goes next to its shallowest
+		// member, and joins the group.
+		ug := v.tableUserGroup()
+		if p := shortestMemberPath(ug); p != "" {
+			base = filepath.Dir(p)
 		}
-	case modeDetail:
-		if v.selected != nil {
-			base = filepath.Dir(v.selected.Path)
-			if v.meta != nil {
-				inherit = v.meta.ProjectGroups(v.selected.Path)
-			}
-			hostingPrj = v.selected
-		} else {
-			base = configuredDefaultBase(v.cfg)
-		}
-	default:
-		return fmt.Errorf(":new only works from :sessions or detail view")
+		inherit = []string{ug.Name}
+	case v.tableGroup() != nil:
+		hostingPrj = v.tableGroup()
+		base = filepath.Dir(hostingPrj.Path)
+	case v.mode == modeDetail && v.selected != nil:
+		hostingPrj, inProject = v.selected, true
+		base = filepath.Dir(hostingPrj.Path)
+	case r != nil && r.Group != nil:
+		base = filepath.Dir(r.Group.Path)
+		hostingPrj = r.Group
+		inProject = r.Session != nil
+	case r != nil && r.Kind == tree.Client:
+		// A new project of the client goes next to its projects.
+		base = clientDir(*r, v.treeRows)
+	}
+	if hostingPrj != nil && v.meta != nil {
+		inherit = v.meta.ProjectGroups(hostingPrj.Path)
+	}
+	if base == "" {
+		// No cursor → fall back to the configured default base so
+		// `:new` always works, even from an empty view.
+		base = configuredDefaultBase(v.cfg)
 	}
 	if fi, err := os.Stat(base); err != nil || !fi.IsDir() {
 		base = pathutil.Home()
@@ -89,20 +77,15 @@ func (v *SessionsView) RequestNew() error {
 	v.newAskingDescription = false
 	v.newAskingTask = false
 	v.newConfirmingOverwrite = false
-	v.newInheritGroups = inherit
 	v.newTargetProject = nil
+	v.newInheritGroups = inherit
 	v.mode = modeNew
-	// Branch on (origin, hostingPrj):
-	//   - modeDetail with a host    → already inside a project, `:new`
-	//     unambiguously means "new session here". Skip step 0 and
-	//     drop straight into the task-typing prompt.
-	//   - modeGroups with a host    → ambiguous; surface step 0 so
-	//     the user picks session vs project.
-	//   - no host (any origin)      → only project creation makes
-	//     sense; skip step 0 entirely.
+	// On a session, :new means a new session in its project: straight to
+	// the task. On a project or a board it could be either: step 0 asks.
+	// Anywhere else only a new project makes sense.
 	if hostingPrj != nil {
 		v.newTargetProject = hostingPrj
-		if origin == modeDetail {
+		if inProject {
 			v.newAskingTask = true
 		} else {
 			v.newAskingType = true
@@ -156,24 +139,6 @@ func (v *SessionsView) RequestNewNamed(name string) error {
 	v.newName.SetValue(name)
 	v.newAskingLocation = true
 	return nil
-}
-
-// shortestMemberPath returns the member path of a user-group with the
-// fewest path components. Ties resolved by alphabetic order so the result
-// is deterministic. Empty string when the group has no members.
-func shortestMemberPath(ug *userGroupAgg) string {
-	if ug == nil || len(ug.Members) == 0 {
-		return ""
-	}
-	best := ug.Members[0].Path
-	for _, m := range ug.Members[1:] {
-		if c := strings.Count(m.Path, "/"); c < strings.Count(best, "/") {
-			best = m.Path
-		} else if c == strings.Count(best, "/") && m.Path < best {
-			best = m.Path
-		}
-	}
-	return best
 }
 
 func (v *SessionsView) handleNewKey(k tea.KeyMsg) tea.Cmd {
@@ -330,12 +295,12 @@ func (v *SessionsView) updateNewText(k tea.KeyMsg) tea.Cmd {
 }
 
 func (v *SessionsView) exitNew() {
-	v.mode = modeGroups
+	v.backToList()
 	v.newBase = ""
 	v.newName.Reset()
 	v.newText.Reset()
-	v.newInheritGroups = nil
 	v.newTargetProject = nil
+	v.newInheritGroups = nil
 	v.moveSelectingNewBase = false
 	v.newAskingType = false
 	v.newAskingLocation = false
@@ -440,25 +405,22 @@ func (v *SessionsView) createAndSpawn(target, name, desc string) tea.Cmd {
 			v.Warn("CLAUDE.md seed failed: " + err.Error())
 		}
 	}
-	// Inherit user-group membership from the cursor context. Metadata
-	// accepts paths without sessions, so the new project joins each group
-	// immediately — once claude registers the first transcript there,
-	// buildDisplayRows nests it under those user-groups automatically.
-	var addedGroups []string
+	// The new project joins the user groups of the cursor's project:
+	// metadata takes a path with no session yet.
+	var added []string
 	if v.meta != nil {
-		for _, gname := range v.newInheritGroups {
-			if err := v.meta.AddToGroup(target, gname); err != nil {
-				v.Warn(fmt.Sprintf("could not add to group %q: %v", gname, err))
+		for _, name := range v.newInheritGroups {
+			if err := v.meta.AddToGroup(target, name); err != nil {
+				v.Warn(fmt.Sprintf("could not add to group %q: %v", name, err))
 				continue
 			}
-			addedGroups = append(addedGroups, gname)
+			added = append(added, name)
 		}
 	}
-	msg := "ready " + pathutil.Display(target)
-	if len(addedGroups) > 0 {
-		msg += " (added to: " + strings.Join(addedGroups, ", ") + ")"
+	msg := "ready " + pathutil.Display(target) + " — launching claude…"
+	if len(added) > 0 {
+		msg += " (added to: " + strings.Join(added, ", ") + ")"
 	}
-	msg += " — launching claude…"
 	v.Info(msg)
 	v.exitNew()
 	v.refreshing = true

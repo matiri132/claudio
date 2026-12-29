@@ -46,6 +46,9 @@ var (
 	Working  = lipgloss.Color("75")
 	Done     = lipgloss.Color("114")
 	Live     = lipgloss.Color("46")
+	// Unseen tints a session that needs the user or finished its turn
+	// until the user looks at it.
+	Unseen = lipgloss.Color("236")
 )
 
 // Severity: gauges, toasts and keys that destroy something.

@@ -20,12 +20,12 @@ import (
 	"github.com/matiri132/claudio/internal/tui/theme"
 )
 
-// M in the activity panel: write one message and send it to every open
-// session of a board, through each session's inbox socket (see
-// internal/inbox). On a session card M takes the board that holds the
-// session, or the session alone when no board does.
+// M on the tree: write one message and send it to every open session of
+// a board, through each session's inbox socket (see internal/inbox). On a
+// session row M takes the board that holds the session, or the session
+// alone when no board does.
 
-// OpenMessageMsg asks the App to open the message box. The panel cannot
+// OpenMessageMsg asks the App to open the message box. The view cannot
 // reach the App, so it returns this message, as it does for boards.
 type OpenMessageMsg struct {
 	Target     string // what the box says it writes to: "board api", a session title
@@ -37,20 +37,22 @@ type OpenMessageMsg struct {
 // sendMessage delivers text to one claude process. Replaced in tests.
 var sendMessage = inbox.Send
 
-// messageTarget works out who M writes to from the card under the cursor.
+// messageTarget works out who M writes to from the row under the cursor:
+// a board, the board that holds the session, or the session alone.
 func (v *SessionsView) messageTarget() tea.Cmd {
-	it := v.activityCursor()
-	if it == nil {
+	r := v.treeCursor()
+	if r == nil || r.Board == nil && r.Session == nil {
+		v.Info("M writes to a board or a session: move to its row")
 		return nil
 	}
-	board := it.entry.Board
+	board := r.Board
 	if board == nil {
-		board = v.panelBoardHolding(it.entry.Session.ID)
+		board = v.boardHolding(r.Session.ID)
 	}
 
 	var msg OpenMessageMsg
 	if board == nil {
-		s := v.sessionByID(it.entry.Session.ID)
+		s := v.sessionByID(r.Session.ID)
 		if s == nil || !activity.Open(*s) {
 			v.Info("this session is closed: M writes to open sessions (Enter resumes it)")
 			return nil
@@ -66,22 +68,20 @@ func (v *SessionsView) messageTarget() tea.Cmd {
 	return func() tea.Msg { return msg }
 }
 
-// panelBoardHolding is the board of the panel that holds the session: an
-// open one before the others.
-func (v *SessionsView) panelBoardHolding(id string) *activity.Board {
+// boardHolding is the board that holds the session: an open one before
+// the others.
+func (v *SessionsView) boardHolding(id string) *activity.Board {
 	var found *activity.Board
-	for pi := range v.activityProjects {
-		for ei := range v.activityProjects[pi].Entries {
-			b := v.activityProjects[pi].Entries[ei].Board
-			if b == nil || !slices.Contains(b.SessionIDs, id) {
-				continue
-			}
-			if b.State == "open" {
-				return b
-			}
-			if found == nil {
-				found = b
-			}
+	for bi := range v.boards {
+		b := &v.boards[bi]
+		if !slices.Contains(b.SessionIDs, id) {
+			continue
+		}
+		if b.State == "open" {
+			return b
+		}
+		if found == nil {
+			found = b
 		}
 	}
 	return found
@@ -107,18 +107,6 @@ func (v *SessionsView) boardRecipients(b activity.Board) OpenMessageMsg {
 		return msg.Recipients[i].LastActivity.After(msg.Recipients[j].LastActivity)
 	})
 	return msg
-}
-
-// sessionByID finds a loaded session, in its current state.
-func (v *SessionsView) sessionByID(id string) *domain.SessionSummary {
-	for gi := range v.groups {
-		for si := range v.groups[gi].Sessions {
-			if v.groups[gi].Sessions[si].ID == id {
-				return &v.groups[gi].Sessions[si]
-			}
-		}
-	}
-	return nil
 }
 
 // messageOverlay is the box M opens.

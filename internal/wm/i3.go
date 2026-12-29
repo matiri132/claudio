@@ -122,6 +122,8 @@ type i3Manager struct{ ipc }
 var (
 	_ LayoutManager   = (*i3Manager)(nil)
 	_ WindowLister    = (*i3Manager)(nil)
+	_ FocusReporter   = (*i3Manager)(nil)
+	_ FocusReporter   = (*swayManager)(nil)
 	_ WorkspaceLister = (*i3Manager)(nil)
 	_ Locator         = (*i3Manager)(nil)
 	_ Closer          = (*i3Manager)(nil)
@@ -131,10 +133,12 @@ var (
 
 type i3Node struct {
 	Type    string   `json:"type"`
+	Focused bool     `json:"focused"`
 	Name    string   `json:"name"`
 	Layout  string   `json:"layout"`
 	Percent *float64 `json:"percent"`
 	Window  *int64   `json:"window"`
+	AppID   string   `json:"app_id"` // sway: a native Wayland window, with no X11 window
 	Props   *struct {
 		Role string `json:"window_role"`
 	} `json:"window_properties"`
@@ -224,6 +228,37 @@ func (m *i3Manager) Windows() ([]Placement, error) {
 	}
 	walk(root, "", false)
 	return out, nil
+}
+
+// Focused is the identity of the focused window: its claudio role, when
+// the manager matches by role, and the marker at the end of its title.
+// Both are empty when the focus is on a window claudio did not open.
+func (c ipc) Focused() (WindowID, error) {
+	root, err := c.tree()
+	if err != nil {
+		return WindowID{}, err
+	}
+	var find func(n i3Node) (WindowID, bool)
+	find = func(n i3Node) (WindowID, bool) {
+		if n.Focused {
+			var w WindowID
+			if n.Window != nil || n.AppID != "" {
+				if c.byRole && n.Props != nil && strings.HasPrefix(n.Props.Role, RolePrefix) {
+					w.Role = n.Props.Role
+				}
+				w.Marker = MarkerIn(n.Name)
+			}
+			return w, true
+		}
+		for _, k := range append(append([]i3Node(nil), n.Nodes...), n.Floating...) {
+			if w, ok := find(k); ok {
+				return w, true
+			}
+		}
+		return WindowID{}, false
+	}
+	w, _ := find(root)
+	return w, nil
 }
 
 // Workspaces lists every workspace that holds a window, in tree order,

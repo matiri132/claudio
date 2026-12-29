@@ -13,8 +13,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/matiri132/claudio/internal/tree"
 	"github.com/matiri132/claudio/internal/tui/table"
 	"github.com/matiri132/claudio/internal/tui/theme"
+	"github.com/matiri132/claudio/internal/wm"
 
 	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/claudefs"
@@ -39,6 +41,9 @@ type sessionsLoadedMsg struct {
 	boards    []activity.Board
 	boardsErr error
 	err       error
+	// focused is the window that has the focus, zero when the window
+	// manager cannot tell.
+	focused wm.WindowID
 }
 
 type refreshTickMsg struct{}
@@ -73,8 +78,9 @@ type resumeMsg struct {
 type viewMode int
 
 const (
-	modeGroups viewMode = iota
-	modeDetail
+	modeGroups   viewMode = iota // the tree of the home screen
+	modeProjects                 // every project in a table (Tab)
+	modeDetail                   // every session of one project, from modeProjects
 	modeDescribeGroup
 	modeDescribeSession
 	modeConfirmDelete
@@ -82,8 +88,8 @@ const (
 	modeConfirmRestore
 	modeMove
 	modeConfirmMove
-	modeConfirmGroupDelete
 	modeConfirmConsolidate
+	modeConfirmGroupDelete
 	modeRoadmap
 	modeHelp
 	modeNew
@@ -102,11 +108,6 @@ const (
 	moveRowUp         moveRowKind = iota // "../" — navigate to parent
 	moveRowUseCurrent                    // "[ use this directory ]"
 	moveRowDir                           // a real subdirectory
-)
-
-const (
-	rowAutoGroup rowKind = iota
-	rowUserGroup
 )
 
 // Plain glyphs used inside table cells. bubbles/table v1 measures column
@@ -158,11 +159,20 @@ var (
 type SessionsView struct {
 	cfg                config.Config
 	meta               *metadata.Store
-	table              table.Model
+	table              table.Model // the project and session tables, the trash, the move browser and the roadmap
 	groups             []domain.Group
-	selected           *domain.Group
 	mode               viewMode
 	returnTo           viewMode
+	listMode           viewMode      // the list cards and flows go back to: modeGroups, modeProjects or modeDetail
+	selected           *domain.Group // the project modeDetail lists
+	cursorGroupPath    string        // project under the cursor of the project table, kept across rebuilds
+	cursorSessionID    string        // session under the cursor of a project's table
+	projectRows        []projectRow  // the rows of the project table, user groups included
+	projOffset         int           // first line of the project table on screen
+	expandedGroups     map[string]bool
+	cursorUserGroup    string // user group under the cursor of the project table
+	pendingGroupDelete string
+	newInheritGroups   []string // user groups a new project joins: those of the cursor's project
 	describedGroup     *domain.Group
 	describedSession   *domain.SessionSummary
 	pendingDelete      *domain.SessionSummary
@@ -174,12 +184,10 @@ type SessionsView struct {
 	pendingMoveSession *domain.SessionSummary
 	pendingMoveDest    string
 	pendingConsolidate *consolidatePending
-	pendingGroupDelete string
 	// :new state
 	newBase                string          // resolved base directory for the new project
 	newName                textinput.Model // project name, typed at the footer prompt
 	newText                textarea.Model  // task (session flow) or description (project flow), typed in a card
-	newInheritGroups       []string        // user-groups inherited from the cursor context
 	moveSelectingNewBase   bool            // true while the picker is being reused by :new
 	newAskingType          bool            // step 0: pick session-in-project vs new-project
 	newAskingLocation      bool            // true when y/N confirming the recommended base
@@ -193,47 +201,49 @@ type SessionsView struct {
 	moveCreate             textinput.Model // folder name typed in the :move browser
 	cursorMoveName         string
 	moveRowItems           []moveRowItem
-	// activity panel (sessions_activity.go)
-	activityProjects    []activity.Project // what the panel shows, rebuilt each refresh
-	activityItemsCache  []activityItem     // its cards in display order
-	activityBoards      []activity.Board   // boards from the last load
-	activityClosed      time.Duration      // closed sessions within this; [activity] closed_idle, or :activity <span>
-	activityOpenIdle    time.Duration      // open sessions idle longer leave; [activity] open_idle
-	activityHideStarred bool               // [activity] show_starred = false
-	activityFocus       bool               // the panel, not the project list, has the focus
-	activitySel         string             // key of the selected card, kept across refreshes
-	activityIdx         int                // index of the selected card
-	activityOffset      int                // first content line on screen
-	hideActivity        bool               // mirrors meta.HideActivity(); toggle via :activity
-	boardsErr           string             // last error reading the boards, already shown
-	displayRows         []displayRow
-	expandedGroups      map[string]bool
-	helpReturnTo        viewMode
-	helpOffset          int // first line of the help card on screen
-	lastBuiltMode       viewMode
-	tableInitialized    bool
-	cursorGroupPath     string
-	cursorUserGroup     string
-	cursorSessionID     string
-	cursorTrashID       string
-	width               int
-	height              int
-	currentToast        *toast
-	refreshing          bool
-	spinnerFrame        int
+	// the tree of the home screen (sessions_tree.go)
+	treeRows    []tree.Row           // rows on screen, rebuilt on every change
+	treeSel     string               // key of the row under the cursor, kept across refreshes
+	treeIdx     int                  // index of that row
+	treeOffset  int                  // first line on screen
+	treeFolds   map[string]bool      // rows the user folded or unfolded
+	showAll     bool                 // every session, not only the open and recent ones; :activity
+	closedFor   time.Duration        // closed sessions within this stay in their project; [activity] closed_idle, or :activity <span>
+	openIdle    time.Duration        // open sessions idle longer go to the history; [activity] open_idle
+	hideStarred bool                 // [activity] show_starred = false
+	filter      textinput.Model      // the / filter while it is typed
+	filtering   bool                 // the filter has the keys
+	filterText  string               // the filter applied
+	seen        map[string]time.Time // status time of each session the user looked at
+	boards      []activity.Board     // boards from the last load
+	boardsErr   string               // last error reading the boards, already shown
+
+	helpReturnTo     viewMode
+	helpOffset       int // first line of the help card on screen
+	lastBuiltMode    viewMode
+	tableInitialized bool
+	cursorTrashID    string
+	width            int
+	height           int
+	currentToast     *toast
+	refreshing       bool
+	spinnerFrame     int
 }
 
 func NewSessionsView(cfg config.Config, meta *metadata.Store) *SessionsView {
 	v := &SessionsView{
-		cfg:                 cfg,
-		meta:                meta,
-		expandedGroups:      map[string]bool{},
-		activityClosed:      cfg.Activity.ClosedFor(),
-		activityOpenIdle:    cfg.Activity.OpenIdleAfter(),
-		activityHideStarred: !cfg.Activity.StarredShown(),
+		cfg:         cfg,
+		meta:        meta,
+		treeFolds:   map[string]bool{},
+		closedFor:   cfg.Activity.ClosedFor(),
+		openIdle:    cfg.Activity.OpenIdleAfter(),
+		hideStarred: !cfg.Activity.StarredShown(),
 	}
 	if meta != nil {
-		v.hideActivity = meta.HideActivity()
+		v.showAll = meta.ShowAll()
+		if meta.View() == metadata.ViewProjects {
+			v.mode, v.listMode = modeProjects, modeProjects
+		}
 	}
 	v.rebuildTable()
 	return v
@@ -253,30 +263,6 @@ func (v *SessionsView) Error(text string) { v.pushToast(toastError, text, 7*time
 
 func (v *SessionsView) pushToast(kind toastKind, text string, d time.Duration) {
 	v.currentToast = &toast{Text: text, Kind: kind, Expiry: time.Now().Add(d)}
-}
-
-// CursorSession returns the session under the cursor when we're in a session-
-// oriented mode (detail or describe-session). Used by command dispatchers
-// that need a session target (`:delete`).
-func (v *SessionsView) CursorSession() *domain.SessionSummary {
-	switch v.mode {
-	case modeGroups:
-		if it := v.activityCursor(); it != nil {
-			return it.entry.Session // nil on a board
-		}
-	case modeDescribeSession:
-		return v.describedSession
-	case modeDetail:
-		if v.selected == nil {
-			return nil
-		}
-		idx := v.table.Cursor()
-		if idx < 0 || idx >= len(v.selected.Sessions) {
-			return nil
-		}
-		return &v.selected.Sessions[idx]
-	}
-	return nil
 }
 
 // resolveTargetCwd takes the user-typed target and returns an
@@ -308,9 +294,7 @@ func resolveTargetCwd(input, relativeTo string) (string, error) {
 }
 
 func (v *SessionsView) Update(msg tea.Msg) (*SessionsView, tea.Cmd) {
-	out, cmd := v.update(msg)
-	v.syncTableFocus()
-	return out, cmd
+	return v.update(msg)
 }
 
 func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
@@ -338,21 +322,21 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		if v.mode == modeHelp && v.scrollHelp(m.String()) {
 			return v, nil
 		}
-		if v.mode == modeGroups && v.activityFocus {
-			if cmd, ok := v.handleActivityKey(m); ok {
+		if v.mode == modeGroups {
+			if cmd, ok := v.handleTreeKey(m); ok {
+				return v, cmd
+			}
+			if m.String() == "tab" {
+				v.toggleView()
+				return v, nil
+			}
+		}
+		if v.mode == modeProjects || v.mode == modeDetail {
+			if cmd, ok := v.handleTableKey(m); ok {
 				return v, cmd
 			}
 		}
 		switch m.String() {
-		case "tab", "shift+tab":
-			if v.mode == modeGroups && v.activityRows() > 0 {
-				if len(v.activityItemsCache) == 0 {
-					v.Info("nothing in the activity panel")
-					return v, nil
-				}
-				v.setActivityFocus(true)
-			}
-			return v, nil
 		case "r":
 			return v, v.refreshCmd()
 		case "enter", "l":
@@ -370,19 +354,19 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			v.ToggleHelp()
 			return v, nil
 		case "s":
-			if v.mode == modeDetail || v.mode == modeDescribeSession {
+			if v.mode == modeDescribeSession {
 				return v, v.toggleStarOnCursor()
 			}
 		case "1", "2", "3", "4", "5", "6", "7", "8", "9":
-			if v.mode == modeGroups && v.activityRows() > 0 {
+			if v.inList() {
 				return v, v.resumeStarred(int(m.String()[0] - '0'))
 			}
 		case "!", "@", "#", "$", "%", "^", "&", "*", "(":
-			if v.mode == modeGroups && v.activityRows() > 0 {
+			if v.inList() {
 				return v, v.unstarStarredAt(shiftDigitIndex(m.String()) + 1)
 			}
 		case "j", "k":
-			if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash || v.mode == modeMove || v.mode == modeRoadmap {
+			if v.mode == modeTrash || v.mode == modeMove || v.mode == modeRoadmap {
 				if m.String() == "j" {
 					v.table.MoveDown(1)
 				} else {
@@ -404,11 +388,11 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				return v, v.toggleRoadmapFlag()
 			}
 		case "y":
-			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore || v.mode == modeConfirmMove || v.mode == modeConfirmGroupDelete || v.mode == modeConfirmConsolidate {
+			if v.confirming() {
 				return v, v.handleYes()
 			}
 		case "n":
-			if v.mode == modeConfirmDelete || v.mode == modeConfirmRestore || v.mode == modeConfirmMove || v.mode == modeConfirmGroupDelete || v.mode == modeConfirmConsolidate {
+			if v.confirming() {
 				v.handleBack()
 				return v, nil
 			}
@@ -433,7 +417,7 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			v.Error("load failed: " + m.err.Error())
 		}
 		v.groups = m.groups
-		v.activityBoards = m.boards
+		v.boards = m.boards
 		// Every refresh reads the boards again: warn once per error,
 		// not every five seconds.
 		if m.boardsErr == nil {
@@ -442,40 +426,28 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 			v.boardsErr = m.boardsErr.Error()
 			v.Warn("boards: " + v.boardsErr)
 		}
-		if v.selected != nil {
-			match := findGroup(m.groups, v.selected.Path)
-			if match != nil {
-				v.selected = match
-			} else if v.mode == modeDetail || v.mode == modeDescribeGroup || v.mode == modeDescribeSession {
-				v.mode = modeGroups
-				v.selected = nil
-				v.describedGroup = nil
-				v.describedSession = nil
-			}
-		}
-		if v.mode == modeDescribeSession && v.describedSession != nil {
-			// Described from a project's list, or from the activity panel.
-			var fresh *domain.SessionSummary
-			if v.selected != nil {
-				fresh = findSession(v.selected.Sessions, v.describedSession.ID)
-			} else {
-				for gi := range v.groups {
-					if fresh = findSession(v.groups[gi].Sessions, v.describedSession.ID); fresh != nil {
-						break
+		if m.focused != (wm.WindowID{}) {
+			for _, g := range v.groups {
+				for _, s := range g.Sessions {
+					if m.focused.Is(s.ID) {
+						v.markSeen(s)
 					}
 				}
 			}
-			if fresh != nil {
+		}
+		if v.mode == modeDescribeSession && v.describedSession != nil {
+			if fresh := v.sessionByID(v.describedSession.ID); fresh != nil {
 				v.describedSession = fresh
 			}
 		}
 		if v.mode == modeDescribeGroup && v.describedGroup != nil {
 			v.describedGroup = findGroup(m.groups, v.describedGroup.Path)
 			if v.describedGroup == nil {
-				v.mode = modeGroups
+				v.backToList()
 			}
 		}
-		v.refreshActivity()
+		v.refreshSelected()
+		v.refreshTree()
 		v.rebuildTable()
 		if cmd := runLoadedObservers(v.cfg, m.groups); cmd != nil {
 			return v, cmd
@@ -484,10 +456,9 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		// A board may have been saved: show it without waiting for the
 		// next refresh.
 		if boards, err := listBoards(); err == nil {
-			v.activityBoards = boards
-			v.refreshActivity()
+			v.boards = boards
+			v.refreshTree()
 		}
-		v.rebuildTable()
 	case ResultMsg:
 		switch {
 		case m.Err != "":
@@ -497,11 +468,11 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		case m.Info != "":
 			v.Info(m.Info)
 		}
-		// A board command may have changed a board: the panel reads them
+		// A board command may have changed a board: the tree reads them
 		// from memory, so showing the change costs nothing.
 		if boards, err := listBoards(); err == nil && boardHooks.List != nil {
-			v.activityBoards = boards
-			v.refreshActivity()
+			v.boards = boards
+			v.refreshTree()
 		}
 		if m.Reload {
 			v.refreshing = true
@@ -562,7 +533,7 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		} else {
 			v.Info("deleted → " + pathutil.Display(trash.Root()+"/"+m.sessionID))
 		}
-		v.mode = modeDetail
+		v.backToList()
 		v.pendingDelete = nil
 		v.refreshing = true
 		return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
@@ -594,8 +565,7 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		}
 		v.pendingMoveSession = nil
 		v.pendingMoveDest = ""
-		v.mode = modeGroups
-		v.selected = nil
+		v.backToList()
 		v.refreshing = true
 		return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
 	case consolidateResultMsg:
@@ -611,8 +581,7 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 				m.moved, pathutil.Display(m.source), pathutil.Display(m.target)))
 		}
 		v.pendingConsolidate = nil
-		v.mode = modeGroups
-		v.selected = nil
+		v.backToList()
 		v.refreshing = true
 		return v, tea.Batch(loadSessionsCmd(v.meta.MemberOwners()), spinnerTickCmd())
 	case toastTickMsg:
@@ -630,7 +599,7 @@ func (v *SessionsView) update(msg tea.Msg) (*SessionsView, tea.Cmd) {
 		return v, tea.Batch(v.refreshCmd(), tickCmd())
 	}
 	// Only route key/mouse events to the table when a table is being rendered.
-	if v.mode == modeGroups || v.mode == modeDetail || v.mode == modeTrash || v.mode == modeMove {
+	if v.mode == modeTrash || v.mode == modeMove || v.mode == modeProjects || v.mode == modeDetail {
 		var cmd tea.Cmd
 		v.table, cmd = v.table.Update(msg)
 		v.captureCursor()
@@ -657,29 +626,10 @@ func (v *SessionsView) refreshCmd() tea.Cmd {
 
 func (v *SessionsView) handleEnter() tea.Cmd {
 	switch v.mode {
-	case modeGroups:
-		if len(v.displayRows) == 0 {
-			return nil
+	case modeDescribeSession:
+		if v.describedSession != nil {
+			return v.openSession(*v.describedSession)
 		}
-		idx := v.table.Cursor()
-		if idx < 0 || idx >= len(v.displayRows) {
-			return nil
-		}
-		dr := v.displayRows[idx]
-		switch dr.kind {
-		case rowUserGroup:
-			// Toggle expand/collapse and keep the cursor on this row.
-			v.expandedGroups[dr.userGroup.Name] = !v.expandedGroups[dr.userGroup.Name]
-			v.rebuildTable()
-		case rowAutoGroup:
-			v.selected = dr.autoGroup
-			v.mode = modeDetail
-			v.cursorSessionID = ""
-			v.rebuildTable()
-		}
-		return nil
-	case modeDetail, modeDescribeSession:
-		return v.spawnSelected()
 	case modeTrash:
 		return v.requestRestore()
 	case modeMove:
@@ -688,28 +638,20 @@ func (v *SessionsView) handleEnter() tea.Cmd {
 	return nil
 }
 
-func (v *SessionsView) spawnSelected() tea.Cmd {
-	var s *domain.SessionSummary
-	if v.mode == modeDescribeSession {
-		s = v.describedSession
-	} else if v.selected != nil {
-		idx := v.table.Cursor()
-		if idx < 0 || idx >= len(v.selected.Sessions) {
-			return nil
-		}
-		s = &v.selected.Sessions[idx]
+// confirming reports whether a confirmation card waits for y or n.
+func (v *SessionsView) confirming() bool {
+	switch v.mode {
+	case modeConfirmDelete, modeConfirmRestore, modeConfirmMove, modeConfirmConsolidate, modeConfirmGroupDelete:
+		return true
 	}
-	if s == nil {
-		return nil
-	}
-	return v.openSession(*s)
+	return false
 }
 
 func (v *SessionsView) handleYes() tea.Cmd {
 	switch v.mode {
 	case modeConfirmDelete:
 		if v.pendingDelete == nil {
-			v.mode = modeDetail
+			v.backToList()
 			return nil
 		}
 		s := *v.pendingDelete
@@ -733,26 +675,11 @@ func (v *SessionsView) handleYes() tea.Cmd {
 		v.refreshing = true
 		return tea.Batch(moveSessionCmd(s, dest), spinnerTickCmd())
 	case modeConfirmGroupDelete:
-		name := v.pendingGroupDelete
-		if name == "" || v.meta == nil {
-			v.mode = modeGroups
-			return nil
-		}
-		if err := v.meta.DeleteGroup(name); err != nil {
-			v.Error("delete group failed: " + err.Error())
-		} else {
-			v.Info("deleted group " + name)
-		}
-		if v.cursorUserGroup == name {
-			v.cursorUserGroup = ""
-		}
-		v.pendingGroupDelete = ""
-		v.mode = modeGroups
-		v.rebuildTable()
+		v.deleteGroup()
 		return nil
 	case modeConfirmConsolidate:
 		if v.pendingConsolidate == nil {
-			v.mode = modeGroups
+			v.backToList()
 			return nil
 		}
 		p := *v.pendingConsolidate
@@ -762,30 +689,25 @@ func (v *SessionsView) handleYes() tea.Cmd {
 	return nil
 }
 
+// handleDescribe is d: the card of the session or the project under the
+// cursor.
 func (v *SessionsView) handleDescribe() {
-	switch v.mode {
-	case modeGroups:
-		if len(v.groups) == 0 {
-			return
+	s, g := v.tableSession(), v.tableGroup()
+	if r := v.treeCursor(); r != nil {
+		s = r.Session
+		if r.Kind == tree.Project {
+			g = r.Group
 		}
-		idx := v.table.Cursor()
-		if idx < 0 || idx >= len(v.groups) {
-			return
-		}
-		v.describedGroup = &v.groups[idx]
-		v.returnTo = modeGroups
-		v.mode = modeDescribeGroup
-	case modeDetail:
-		if v.selected == nil {
-			return
-		}
-		idx := v.table.Cursor()
-		if idx < 0 || idx >= len(v.selected.Sessions) {
-			return
-		}
-		v.describedSession = &v.selected.Sessions[idx]
-		v.returnTo = modeDetail
+	}
+	switch {
+	case s != nil:
+		v.describedSession = s
+		v.returnTo = v.mode
 		v.mode = modeDescribeSession
+	case g != nil:
+		v.describedGroup = g
+		v.returnTo = v.mode
+		v.mode = modeDescribeGroup
 	}
 }
 
@@ -795,31 +717,26 @@ func (v *SessionsView) handleBack() {
 		v.mode = v.returnTo
 		v.describedGroup = nil
 		v.describedSession = nil
+		v.rebuildTable()
 	case modeConfirmDelete:
-		v.mode = modeDetail
+		v.backToList()
 		v.pendingDelete = nil
 	case modeConfirmRestore:
 		v.mode = modeTrash
 		v.pendingRestore = nil
-	case modeConfirmGroupDelete:
-		v.mode = modeGroups
-		v.pendingGroupDelete = ""
 	case modeConfirmConsolidate:
-		v.mode = modeGroups
+		v.backToList()
 		v.pendingConsolidate = nil
+	case modeConfirmGroupDelete:
+		v.pendingGroupDelete = ""
+		v.backToList()
 	case modeHelp:
 		v.mode = v.helpReturnTo
 	case modeTrash:
-		v.mode = modeGroups
-		v.rebuildTable()
+		v.backToList()
 	case modeRoadmap:
-		v.mode = modeGroups
 		v.cursorRoadmapID = ""
-		v.rebuildTable()
-	case modeDetail:
-		v.mode = modeGroups
-		v.selected = nil
-		v.rebuildTable()
+		v.backToList()
 	case modeMove:
 		// `h`/`backspace` in the move browser are handled as moveGoUp at
 		// the call site so they can return a tea.Cmd (load the parent dir).
@@ -861,12 +778,16 @@ func loadSessionsCmd(owner map[string]string) tea.Cmd {
 			if d, ok := ctxData[sessions[i].ID]; ok && d != nil {
 				pct := d.ContextWindow.UsedPercentage
 				sessions[i].ContextPct = &pct
+				if d.Cost != nil {
+					cost := d.Cost.TotalCostUSD
+					sessions[i].CostUSD = &cost
+				}
 			}
 		}
 		enrichSessions(sessions)
 		groups := domain.BuildGroups(sessions, pathutil.Home(), owner, pathutil.AccountHome())
 		boards, boardsErr := listBoards()
-		return sessionsLoadedMsg{groups: groups, boards: boards, boardsErr: boardsErr}
+		return sessionsLoadedMsg{groups: groups, boards: boards, boardsErr: boardsErr, focused: readFocus()}
 	}
 }
 

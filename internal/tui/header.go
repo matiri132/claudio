@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
+	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/domain"
 	"github.com/matiri132/claudio/internal/statusline"
 	"github.com/matiri132/claudio/internal/tui/theme"
@@ -109,7 +110,7 @@ func (v *SessionsView) headerChips(words bool) string {
 	case modeMove, modeConfirmMove:
 		chips = append(chips, faintStyle.Render(fmt.Sprintf("%d dirs", len(v.moveEntries))))
 	}
-	c := countAttention(v.groups)
+	c := countAttention(v.groups, v.unseen)
 	if c.waiting > 0 {
 		text := waitingGlyph + fmt.Sprintf(" %d", c.waiting)
 		if words {
@@ -124,10 +125,10 @@ func (v *SessionsView) headerChips(words bool) string {
 		}
 		chips = append(chips, workingStyle.Render(text))
 	}
-	if c.done > 0 {
-		text := doneGlyph + fmt.Sprintf(" %d", c.done)
+	if c.unseen > 0 {
+		text := doneGlyph + fmt.Sprintf(" %d", c.unseen)
 		if words {
-			text += " done"
+			text += " unseen"
 		}
 		chips = append(chips, doneStyle.Render(text))
 	}
@@ -139,20 +140,18 @@ func (v *SessionsView) headerChips(words bool) string {
 			chips = append(chips, faintStyle.Render(part))
 		}
 	}
-	// With the activity panel hidden, the number keys still resume the
-	// starred sessions: the chip is the only reminder that they exist.
-	if v.hideActivity && v.starredCount() > 0 {
-		chips = append(chips, starHotkeyStyle.Render(fmt.Sprintf("★ %d", v.starredCount())))
-	}
 	if v.refreshing {
 		chips = append(chips, lipgloss.NewStyle().Foreground(theme.Prompt).Render(spinnerFrames[v.spinnerFrame]))
 	}
 	return strings.Join(chips, "  ")
 }
 
-type attentionCounts struct{ waiting, working, done, open, sessions int }
+// attentionCounts are the counts of the header. unseen counts the
+// sessions that finished their turn and the user did not look at yet;
+// the ones waiting for an answer are in waiting.
+type attentionCounts struct{ waiting, working, unseen, open, sessions int }
 
-func countAttention(groups []domain.Group) attentionCounts {
+func countAttention(groups []domain.Group, unseen func(domain.SessionSummary) bool) attentionCounts {
 	var c attentionCounts
 	seen := map[string]bool{}
 	for _, g := range groups {
@@ -162,7 +161,7 @@ func countAttention(groups []domain.Group) attentionCounts {
 			}
 			seen[s.ID] = true
 			c.sessions++
-			if s.Live {
+			if activity.Open(s) {
 				c.open++
 			}
 			switch s.Status {
@@ -171,7 +170,9 @@ func countAttention(groups []domain.Group) attentionCounts {
 			case domain.StatusWorking:
 				c.working++
 			case domain.StatusDone:
-				c.done++
+				if unseen(s) {
+					c.unseen++
+				}
 			}
 		}
 	}

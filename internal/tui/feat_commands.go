@@ -153,13 +153,7 @@ func commandScopeDir(a *App) string {
 	if s := a.Sessions().CursorSession(); s != nil && s.DisplayPath() != "" {
 		return s.DisplayPath()
 	}
-	if g := a.Sessions().CursorGroup(); g != nil {
-		return g.Path
-	}
-	if g := a.Sessions().selected; g != nil {
-		return g.Path
-	}
-	return ""
+	return a.Sessions().cursorPath()
 }
 
 // parseCmdAdd reads "add [-g] <name> :: <command>".

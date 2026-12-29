@@ -107,6 +107,23 @@ type WindowLister interface {
 	Windows() ([]Placement, error)
 }
 
+// FocusReporter is the optional capability of telling which window has
+// the focus, so claudio knows the user looked at a session. i3 and sway
+// provide it.
+type FocusReporter interface {
+	Focused() (WindowID, error)
+}
+
+// Is reports whether the window is the one claudio opened for the session:
+// by role when it has one, else by the marker in its title.
+func (w WindowID) Is(sessionID string) bool {
+	id := ForSession(sessionID)
+	if w.Role != "" {
+		return w.Role == id.Role
+	}
+	return w.Marker != "" && w.Marker == id.Marker
+}
+
 // WorkspaceWindows is what one workspace holds.
 type WorkspaceWindows struct {
 	// Name is the workspace's name as the user sees it ("3", "7 docs").

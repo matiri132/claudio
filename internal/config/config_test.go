@@ -74,7 +74,7 @@ func TestActivityDefaultsAndToggles(t *testing.T) {
 	}
 }
 
-// A config file sets the panel's keys.
+// A config file sets the [activity] keys.
 func TestActivityFromTOML(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	t.Setenv("CLAUDIO_CONFIG", path)

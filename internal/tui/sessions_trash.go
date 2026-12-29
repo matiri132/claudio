@@ -35,16 +35,12 @@ type restoreResultMsg struct {
 func (v *SessionsView) RequestDelete() error {
 	s := v.CursorSession()
 	if s == nil {
-		return fmt.Errorf(":delete needs a session row (in detail or describe view)")
+		return fmt.Errorf(":delete needs a session row")
 	}
 	if s.Live {
 		return fmt.Errorf("session is live (pid %d) — refusing to delete", s.LivePID)
 	}
-	if v.mode == modeGroups {
-		s = v.enterProjectOf(s) // asked from the activity panel
-	}
 	v.pendingDelete = s
-	v.returnTo = modeDetail
 	v.mode = modeConfirmDelete
 	return nil
 }

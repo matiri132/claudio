@@ -26,16 +26,16 @@ type Config struct {
 	Activity ActivityConfig `toml:"activity"`
 }
 
-// ActivityConfig controls what the activity panel of the home screen
-// lists. Times are spans like "90m", "12h", "3d", "1w" or "1d12h", counted
+// ActivityConfig controls what the session tree lists in now mode; the
+// rest goes to its History. Times are spans like "90m", "12h", "3d", "1w" or "1d12h", counted
 // from a session's last message.
 type ActivityConfig struct {
-	// ClosedIdle: a closed session stays in the panel this long after its
+	// ClosedIdle: a closed session stays in its project this long after its
 	// last message. "0" lists no closed session. Empty means
 	// DefaultClosedIdle.
 	ClosedIdle string `toml:"closed_idle,omitempty"`
-	// OpenIdle: an open session with no message for this long leaves the
-	// panel. Empty or "0" keeps every open session.
+	// OpenIdle: an open session with no message for this long goes to the
+	// History. Empty or "0" keeps every open session.
 	OpenIdle string `toml:"open_idle,omitempty"`
 	// ShowClosed lists the closed sessions within ClosedIdle; ShowStarred
 	// lists the starred sessions that are neither open nor recent. Unset
@@ -44,11 +44,11 @@ type ActivityConfig struct {
 	ShowStarred *bool `toml:"show_starred,omitempty"`
 }
 
-// DefaultClosedIdle is how long a closed session stays in the activity
-// panel when the config says nothing.
+// DefaultClosedIdle is how long a closed session stays in its project
+// when the config says nothing.
 const DefaultClosedIdle = 3 * 24 * time.Hour
 
-// ClosedFor is how long a closed session stays in the panel; 0 when closed
+// ClosedFor is how long a closed session stays in its project; 0 when closed
 // sessions are not listed. A value that does not parse means the default.
 func (a ActivityConfig) ClosedFor() time.Duration {
 	if a.ShowClosed != nil && !*a.ShowClosed {
@@ -65,7 +65,7 @@ func (a ActivityConfig) ClosedFor() time.Duration {
 }
 
 // OpenIdleAfter is how long an open session may go without a message
-// before it leaves the panel; 0 keeps them all, as does a value that does
+// before it goes to the History; 0 keeps them all, as does a value that does
 // not parse.
 func (a ActivityConfig) OpenIdleAfter() time.Duration {
 	d, err := ParseSpan(a.OpenIdle)

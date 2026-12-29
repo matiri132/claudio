@@ -43,24 +43,17 @@ var colorSourceText = map[string]string{
 	"palette": "client's palette colour",
 }
 
-// colorTarget is the project :color acts on: the one under the cursor in
-// the project list, or the one being browsed in the session list.
+// colorTarget is the project :color acts on: the one under the cursor, or
+// the project of the board or session under it.
 type colorTarget struct {
 	path, project, client string
 	current               clients.Client
 }
 
 func (v *SessionsView) colorTarget() (colorTarget, bool) {
-	var path string
-	switch {
-	case v.mode == modeDetail && v.selected != nil:
-		path = v.selected.Path
-	default:
-		g := v.CursorGroup()
-		if g == nil {
-			return colorTarget{}, false
-		}
-		path = g.Path
+	path := v.cursorPath()
+	if path == "" {
+		return colorTarget{}, false
 	}
 	project := pathutil.FriendlyName(path)
 	if v.meta != nil {

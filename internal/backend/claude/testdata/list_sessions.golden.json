@@ -24,7 +24,8 @@
     "StatusSince": "0001-01-01T00:00:00Z",
     "CustomTitle": "ACME-118 ACME-121 nightly ETL retries",
     "Tickets": null,
-    "ContextPct": null
+    "ContextPct": null,
+    "CostUSD": null
   },
   {
     "Backend": "claude",
@@ -51,7 +52,8 @@
     "StatusSince": "0001-01-01T00:00:00Z",
     "CustomTitle": "",
     "Tickets": null,
-    "ContextPct": null
+    "ContextPct": null,
+    "CostUSD": null
   },
   {
     "Backend": "claude",
@@ -78,6 +80,7 @@
     "StatusSince": "0001-01-01T00:00:00Z",
     "CustomTitle": "",
     "Tickets": null,
-    "ContextPct": null
+    "ContextPct": null,
+    "CostUSD": null
   }
 ]

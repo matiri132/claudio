@@ -1,0 +1,44 @@
+claudio  ▸  :sessions   ! 1 needs you  ◐ 1 working  ✓ 1 unseen  3 open · 6 sessions                                                        today —   5h —   7d —
+╭─ Sessions ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── now ─╮
+│ ❯▾ ★ PINNED                                                                                                                                                1 │
+│    ▌  OPS-7  ○ closed  globex-infra                                                                                                                       ★1 │
+│    ▌ terraform state migration                                                                                                                           30d │
+│  ▾ acme-api  /home/u/acme-api                                                                                                                    ! 2/4    1m │
+│                                                                                                                                                              │
+│    ▣ acme-api · suspended · auto                                                                                                           ws 3 · 3 sessions │
+│                                                                                                                                                              │
+│    ▌  ACME-130  ! needs you 40s                                                                                                                              │
+│    ▌ rotate TLS certificates                                                                                                                        18% · 2m │
+│    ▌  ACME-118 +1  ◐ working 3m                                                                                                                              │
+│    ▌ nightly ETL retries                                                                                                                    62% · $3.10 · 1m │
+│    ▌ ○ closed                                                                                                                                                │
+│    ▌ explore flaky tests                                                                                                                                  1d │
+│  ▾ initech-web  /home/u/initech-web                                                                                                              ✓ 1/1    2m │
+│    ▌  WEB-42  ✓ done 2m                                                                                                                                      │
+│    ▌ landing page copy                                                                                                                              91% · 2m │
+│  ▸ History · 2 left out                                                                                                                                  20d │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+│                                                                                                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+[↵] open • [/] filter • [tab] projects • [→←/lh] fold • [d] describe • [1..9] resume ★ • [⇧1..9] unstar • [a] files • [b] boards • [v] read • [:] cmd • [?] help

@@ -21,11 +21,12 @@ type Scope string
 
 const (
 	ScopeEverywhere Scope = "everywhere"
-	ScopeProjects   Scope = "project list"
-	ScopeSessions   Scope = "session list"
-	ScopeLists      Scope = "project and session lists"
-	ScopeActivity   Scope = "activity panel"
-	ScopeBoardCard  Scope = "activity panel, on a board"
+	ScopeTree       Scope = "session tree"
+	ScopeTreeBoard  Scope = "session tree, on a board"
+	ScopeFilter     Scope = "filter"
+	ScopeProjects   Scope = "project table"
+	ScopeSessions   Scope = "session table"
+	ScopeLists      Scope = "commands with a key"
 	ScopeDescribe   Scope = "describe card"
 	ScopeBoards     Scope = "board list"
 	ScopeView       Scope = "conversation"
@@ -44,8 +45,8 @@ const (
 // scopeOrder is the order of the help card's sections. Scopes a feature
 // registers and that are not listed here follow, in registration order.
 var scopeOrder = []Scope{
-	ScopeEverywhere, ScopeProjects, ScopeSessions, ScopeLists, ScopeActivity,
-	ScopeBoardCard, ScopeDescribe, ScopeBoards, ScopeView, ScopeSearch,
+	ScopeEverywhere, ScopeTree, ScopeTreeBoard, ScopeFilter, ScopeProjects, ScopeSessions, ScopeLists,
+	ScopeDescribe, ScopeBoards, ScopeView, ScopeSearch,
 	ScopeArtifacts, ScopeCommands, ScopeColors, ScopeMessage, ScopeTrash,
 	ScopeRoadmap, ScopeMove, ScopeConfirm, ScopeHelp,
 }
@@ -168,40 +169,54 @@ func init() {
 		Binding{Keys: "ctrl+c", Help: "quit"},
 		Binding{Keys: "?", Hint: "help", Help: "this help"},
 	)
+	RegisterKeys(ScopeTree,
+		Binding{Keys: "↵", Hint: "open", Help: "focus an open session's window, resume a closed one, or fold and unfold a row"},
+		Binding{Keys: "/", Hint: "filter", Help: "list only the sessions whose client, project, ticket or title match"},
+		Binding{Keys: "tab", Hint: "projects", Help: "every project in a table, with all its sessions (claudio opens on the last view used)"},
+		Binding{Keys: "esc", Hint: "clear filter", Help: "drop the filter", Tag: "filter"},
+		Binding{Keys: "s", Hint: "star", Help: "star or unstar the session", Tag: "session"},
+		Binding{Keys: "M", Hint: "message", Help: "message the open sessions of the session's board, or the session", Tag: "session"},
+		Binding{Keys: "→←/lh", Hint: "fold", Help: "unfold a row, or fold it; on a row without children, ← goes up to the row above it"},
+		Binding{Keys: "d", Hint: "describe", Help: "describe the session or the project"},
+		Binding{Keys: "D", Hint: "delete", Help: "send the session to the trash, after asking", Danger: true, Tag: "session"},
+		Binding{Keys: "1..9", Hint: "resume ★", Help: "resume the starred session with that number", Tag: "pinned"},
+		Binding{Keys: "⇧1..9", Hint: "unstar", Help: "unstar the starred session with that number (US layout)", Tag: "pinned"},
+		Binding{Keys: "↑↓/jk", Help: "move"},
+		Binding{Keys: "g/G", Help: "first / last row"},
+		Binding{Keys: "ctrl+d/u", Help: "move a quarter of the screen down / up (also PgDn/PgUp)"},
+	)
+	RegisterKeys(ScopeTreeBoard,
+		Binding{Keys: "↵", Hint: "resume / focus", Help: "resume the board on a new workspace, or focus it when every session is open"},
+		Binding{Keys: "M", Hint: "message", Help: "message every open session of the board"},
+		Binding{Keys: "w", Hint: "save / unsave", Help: "save the board so it stays listed, or make it auto again"},
+		Binding{Keys: "S", Hint: "suspend", Help: "close the board's windows and end its sessions, to resume them later, after asking", Danger: true},
+		Binding{Keys: "D", Hint: "close & delete", Help: "close the board's windows, end its sessions and delete it, after asking", Danger: true},
+		Binding{Keys: "←/h", Hint: "project", Help: "go up to the project"},
+	)
 	RegisterKeys(ScopeProjects,
-		Binding{Keys: "↵/l", Hint: "open", Help: "open the project, or fold a user group"},
-		Binding{Keys: "tab", Hint: "activity", Help: "go to the activity panel", Tag: "activity"},
+		Binding{Keys: "↵/l", Hint: "open", Help: "every session of the project, old ones included"},
+		Binding{Keys: "tab", Hint: "tree", Help: "back to the session tree"},
 		Binding{Keys: "d", Hint: "describe", Help: "describe the project"},
-		Binding{Keys: "1..9", Hint: "resume ★", Help: "resume the starred session with that number", Tag: "activity"},
-		Binding{Keys: "⇧1..9", Hint: "unstar", Help: "unstar the starred session with that number (US layout)", Tag: "activity"},
-		Binding{Keys: "↑↓/jk", Hint: "nav", Help: "move"},
+		Binding{Keys: "1..9", Hint: "resume ★", Help: "resume the starred session with that number", Tag: "pinned"},
+		Binding{Keys: "⇧1..9", Hint: "unstar", Help: "unstar the starred session with that number (US layout)", Tag: "pinned"},
+		Binding{Keys: "↑↓/jk", Help: "move"},
+		Binding{Keys: "g/G", Help: "first / last project"},
 	)
 	RegisterKeys(ScopeSessions,
-		Binding{Keys: "↵/l", Hint: "resume", Help: "resume the session, or focus its window"},
+		Binding{Keys: "↵/l", Hint: "resume", Help: "focus an open session's window, resume a closed one"},
+		Binding{Keys: "esc/h", Hint: "back", Help: "back to the project table"},
 		Binding{Keys: "d", Hint: "describe", Help: "describe the session"},
 		Binding{Keys: "s", Hint: "star", Help: "star or unstar the session"},
-		Binding{Keys: "esc/h", Hint: "back", Help: "back to the projects"},
+		Binding{Keys: "D", Hint: "delete", Help: "send the session to the trash, after asking", Danger: true},
+		Binding{Keys: "tab", Hint: "tree", Help: "back to the session tree"},
+		Binding{Keys: "1..9", Hint: "resume ★", Help: "resume the starred session with that number", Tag: "pinned"},
 		Binding{Keys: "↑↓/jk", Help: "move"},
+		Binding{Keys: "g/G", Help: "first / last session"},
 	)
-	RegisterKeys(ScopeActivity,
-		Binding{Keys: "↵", Hint: "focus / resume", Help: "focus an open session's window, resume a closed one"},
-		Binding{Keys: "M", Hint: "message", Help: "message the open sessions of the session's board, or the session"},
-		Binding{Keys: "d", Hint: "describe", Help: "describe the session"},
-		Binding{Keys: "s", Hint: "star", Help: "star or unstar the session"},
-		Binding{Keys: "B", Hint: "min/max boards", Help: "minimize every board, or expand them", Tag: "boards"},
-		Binding{Keys: "1..9", Hint: "resume ★", Help: "resume the starred session with that number"},
-		Binding{Keys: "tab/esc", Hint: "projects", Help: "back to the project list"},
-		Binding{Keys: "←↓↑→/hjkl", Hint: "nav", Help: "move between cards as they sit on screen"},
-		Binding{Keys: "g/G", Help: "first / last card"},
-	)
-	RegisterKeys(ScopeBoardCard,
-		Binding{Keys: "↵", Hint: "board list", Help: "open the board list on this board"},
-		Binding{Keys: "w", Hint: "save / unsave", Help: "save the board so it stays listed, or make it auto again"},
-		Binding{Keys: "D", Hint: "close & delete", Help: "close the board's windows, end its sessions and delete it, after asking", Danger: true},
-		Binding{Keys: "M", Hint: "message", Help: "message every open session of the board"},
-		Binding{Keys: "B", Hint: "min/max boards", Help: "minimize every board, or expand them"},
-		Binding{Keys: "tab/esc", Hint: "projects", Help: "back to the project list"},
-		Binding{Keys: "←↓↑→/hjkl", Hint: "nav", Help: "move between cards"},
+	RegisterKeys(ScopeFilter,
+		Binding{Keys: "↵", Hint: "keep", Help: "keep the filter and go back to the tree"},
+		Binding{Keys: "esc", Hint: "clear", Help: "drop the filter"},
+		Binding{Keys: "↑↓", Hint: "move", Help: "move while typing"},
 	)
 	RegisterKeys(ScopeDescribe,
 		Binding{Keys: "↵/l", Hint: "resume", Help: "resume the session (session card)", Tag: "session"},
@@ -210,14 +225,14 @@ func init() {
 	)
 	RegisterKeys(ScopeTrash,
 		Binding{Keys: "↵/l", Hint: "restore", Help: "restore the session, after asking"},
-		Binding{Keys: "esc/h", Hint: "back", Help: "back to the projects"},
+		Binding{Keys: "esc/h", Hint: "back", Help: "back to the list it was opened from"},
 		Binding{Keys: "↑↓/jk", Hint: "nav", Help: "move"},
 	)
 	RegisterKeys(ScopeRoadmap,
 		Binding{Keys: "+", Hint: "upvote", Help: "vote the item up"},
 		Binding{Keys: "-", Hint: "downvote", Help: "vote the item down"},
 		Binding{Keys: "f", Hint: "flag", Help: "flag the item"},
-		Binding{Keys: "esc/h", Hint: "back", Help: "back to the projects"},
+		Binding{Keys: "esc/h", Hint: "back", Help: "back to the list it was opened from"},
 		Binding{Keys: "↑↓/jk", Hint: "nav", Help: "move"},
 	)
 	RegisterKeys(ScopeMove,

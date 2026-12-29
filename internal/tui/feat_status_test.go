@@ -10,42 +10,17 @@ import (
 	"github.com/matiri132/claudio/internal/status"
 )
 
-func TestStatusGlyphsAndGroupPriority(t *testing.T) {
-	sess := func(st string, live bool) domain.SessionSummary {
-		return domain.SessionSummary{Status: st, Live: live}
-	}
-	cases := []struct {
-		s    domain.SessionSummary
-		want string
-	}{
-		{sess(domain.StatusWaiting, true), waitingGlyph},
-		{sess(domain.StatusWorking, true), workingGlyph},
-		{sess(domain.StatusDone, true), doneGlyph},
-		{sess(domain.StatusIdle, true), liveGlyph},
-		{sess("", true), liveGlyph},
-		{sess("", false), idleGlyph},
-	}
-	for _, c := range cases {
-		if got := sessionMarker(c.s); got != c.want {
-			t.Errorf("sessionMarker(%q, live=%v) = %q, want %q", c.s.Status, c.s.Live, got, c.want)
+func TestStatusGlyphs(t *testing.T) {
+	for st, want := range map[string]string{
+		domain.StatusWaiting: waitingGlyph,
+		domain.StatusWorking: workingGlyph,
+		domain.StatusDone:    doneGlyph,
+		domain.StatusIdle:    "",
+		"":                   "",
+	} {
+		if got := statusGlyph(st); got != want {
+			t.Errorf("statusGlyph(%q) = %q, want %q", st, got, want)
 		}
-	}
-
-	g := domain.Group{LiveSessions: 3, Sessions: []domain.SessionSummary{
-		sess(domain.StatusDone, true), sess(domain.StatusWorking, true), sess(domain.StatusWaiting, true),
-	}}
-	if got := groupMarker(g); got != waitingGlyph {
-		t.Errorf("group with a waiting session = %q, want %q", got, waitingGlyph)
-	}
-	g.Sessions = g.Sessions[:2]
-	if got := groupMarker(g); got != workingGlyph {
-		t.Errorf("group with working+done = %q, want %q", got, workingGlyph)
-	}
-	if got := groupMarker(domain.Group{LiveSessions: 1}); got != liveGlyph {
-		t.Errorf("live group without status = %q, want %q", got, liveGlyph)
-	}
-	if got := groupMarker(domain.Group{}); got != " " {
-		t.Errorf("idle group = %q, want a space", got)
 	}
 }
 
@@ -90,16 +65,30 @@ func TestStatusOfLiveSessionIsShown(t *testing.T) {
 	if view := app.View(); !strings.Contains(view, waitingGlyph+" 1 needs you") {
 		t.Errorf("header does not count the waiting session:\n%s", view)
 	}
-	// A project with a live session sorts first, so acme-api is row 0.
-	if view := app.View(); !strings.Contains(view, "│ "+waitingGlyph+" ") {
-		t.Errorf("project list does not show the waiting glyph on the project:\n%s", view)
+	// The project row carries the most urgent status of its sessions, so
+	// it shows even when the project is folded.
+	selectRow(t, app, "p:/home/u/acme-api")
+	press(app, "h")
+	if line := lineWith(app.View(), "acme-api"); !strings.Contains(line, waitingGlyph+" ") {
+		t.Errorf("project row does not show the waiting glyph: %q", line)
 	}
-	press(app, "enter")
-	if view := app.View(); !strings.Contains(view, "│ "+waitingGlyph+" ") {
-		t.Errorf("session list does not show the waiting glyph:\n%s", view)
+	press(app, "l")
+	if view := app.View(); !strings.Contains(view, waitingGlyph+" needs you") {
+		t.Errorf("session row does not show the waiting status:\n%s", view)
 	}
+	selectSessionPrefix(t, app, "1111")
 	press(app, "d")
 	if view := app.View(); !strings.Contains(view, "Activity:") || !strings.Contains(view, "waiting for your answer") {
 		t.Errorf("describe card does not show the activity:\n%s", view)
 	}
+}
+
+// lineWith is the first line of view that contains text.
+func lineWith(view, text string) string {
+	for _, l := range strings.Split(view, "\n") {
+		if strings.Contains(l, text) {
+			return l
+		}
+	}
+	return ""
 }

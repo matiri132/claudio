@@ -54,38 +54,16 @@ type moveRowItem struct {
 	entry moveEntry // valid only when kind == moveRowDir
 }
 
-// RemoveCursorFromGroup is the inverse of AddCursorToGroup.
-func (v *SessionsView) RemoveCursorFromGroup(name string) {
-	g := v.CursorGroup()
-	if g == nil {
-		v.Warn(":group rm needs an auto-group row under the cursor")
-		return
-	}
-	if v.meta == nil {
-		v.Error("no metadata store available")
-		return
-	}
-	if err := v.meta.RemoveFromGroup(g.Path, name); err != nil {
-		v.Error(err.Error())
-		return
-	}
-	v.Info("removed " + pathutil.FriendlyName(g.Path) + " from " + name)
-	v.rebuildTable()
-}
-
 // RequestMove validates the cursor session and opens the directory picker
 // starting at the parent of the session's current cwd. Returns an error
 // suitable for the status line if the request can't proceed.
 func (v *SessionsView) RequestMove() (tea.Cmd, error) {
 	s := v.CursorSession()
 	if s == nil {
-		return nil, fmt.Errorf(":move needs a session row (in detail or describe view)")
+		return nil, fmt.Errorf(":move needs a session row")
 	}
 	if s.Live {
 		return nil, fmt.Errorf("session is live (pid %d) — refusing to move", s.LivePID)
-	}
-	if v.mode == modeGroups {
-		s = v.enterProjectOf(s) // asked from the activity panel
 	}
 	startDir := filepath.Dir(s.Cwd)
 	if startDir == "" || startDir == "." {
@@ -112,7 +90,7 @@ func (v *SessionsView) RequestMove() (tea.Cmd, error) {
 func (v *SessionsView) RequestMoveTo(target string) (tea.Cmd, error) {
 	s := v.CursorSession()
 	if s == nil {
-		return nil, fmt.Errorf(":move-to needs a session row (in detail or describe view)")
+		return nil, fmt.Errorf(":move-to needs a session row")
 	}
 	if s.Live {
 		return nil, fmt.Errorf("session is live (pid %d) — refusing to move", s.LivePID)
@@ -123,9 +101,6 @@ func (v *SessionsView) RequestMoveTo(target string) (tea.Cmd, error) {
 	}
 	if abs == s.Cwd {
 		return nil, fmt.Errorf("session is already at %s", abs)
-	}
-	if v.mode == modeGroups {
-		s = v.enterProjectOf(s) // asked from the activity panel
 	}
 	cp := *s
 	v.pendingMoveSession = &cp
@@ -142,7 +117,7 @@ func (v *SessionsView) RequestMoveTo(target string) (tea.Cmd, error) {
 func (v *SessionsView) RequestConsolidate(target string) (tea.Cmd, error) {
 	g := v.CursorGroup()
 	if g == nil {
-		return nil, fmt.Errorf(":consolidate needs a project row (cursor on a group in :sessions view)")
+		return nil, fmt.Errorf(":consolidate needs a project, or one of its sessions, under the cursor")
 	}
 	if g.LiveSessions > 0 {
 		return nil, fmt.Errorf("project has %d live session(s) — close them before consolidating", g.LiveSessions)
@@ -165,7 +140,7 @@ func (v *SessionsView) RequestConsolidate(target string) (tea.Cmd, error) {
 
 // exitMove leaves the move flow entirely, dropping any pending state.
 func (v *SessionsView) exitMove() {
-	v.mode = modeDetail
+	v.backToList()
 	v.pendingMoveSession = nil
 	v.pendingMoveDest = ""
 	v.moveBrowserDir = ""

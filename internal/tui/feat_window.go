@@ -71,3 +71,21 @@ func focusSessionCmd(s domain.SessionSummary) tea.Cmd {
 		return ResultMsg{Warn: "session is running; " + err.Error()}
 	}
 }
+
+// readFocus reads the focused window on every refresh. Tests turn it off
+// so a recorded desktop sees only the commands they test.
+var readFocus = focusedWindow
+
+// focusedWindow is the window that has the focus, zero when the window
+// manager cannot tell. A session the user looks at loses its unseen mark.
+func focusedWindow() wm.WindowID {
+	fr, ok := wm.Detect(focusEnv()).(wm.FocusReporter)
+	if !ok {
+		return wm.WindowID{}
+	}
+	w, err := fr.Focused()
+	if err != nil {
+		return wm.WindowID{}
+	}
+	return w
+}

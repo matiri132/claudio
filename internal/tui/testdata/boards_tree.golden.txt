@@ -1,9 +1,18 @@
-claudio  ▸  :sessions  ▸  /home/u/acme-api   0 open · 3 sessions                                                                       today 0 tok   5h —   7d —
-┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│     PROJECT         WORKING DIR                   TICKET             TITLE                             MODEL             CTX    TURNS   TOKENS      LAST     │
-│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ ·   acme-api        /home/u/acme-api                                 Rotate TLS certificates           opus-5-5          —      1       10.0k       2d       │
-│ ·   acme-api        /home/u/acme-api              ACME-118 +1        nightly ETL retries               fable-5-2         —      2       70.0k       3d       │
+claudio  ▸  :sessions   0 open · 3 sessions                                                                                            today 0 tok   5h —   7d —
+╭─ Sessions ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── now ─╮
+│ ❯▾ initech-web  /home/u/initech-web                                                                                                                  1   20h │
+│                                                                                                                                                              │
+│    ▣ acme-api · ws 3 · open · auto                                                                                                         ws 3 · 2 sessions │
+│                                                                                                                                                              │
+│    ▌ ○ closed                                                                                                                                                │
+│    ▌ (untitled)                                                                                                                                          20h │
+│  ▾ acme-api  /home/u/acme-api                                                                                                                        2    2d │
+│                                                                                                                                                              │
+│    ▣ acme-api · ws 3 · open · auto                                                                                                         ws 3 · 2 sessions │
+│                                                                                                                                                              │
+│    ▌ ○ closed                                                                                                                                                │
+│    ▌ Rotate TLS certificates                                                                                                                              2d │
+│  ▸ History · 1 left out                                                                                                                                   3d │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
@@ -31,14 +40,5 @@ claudio  ▸  :sessions  ▸  /home/u/acme-api   0 open · 3 sessions           
 │                                                                                                                                                              │
 │                                                                                                                                                              │
 │                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-│                                                                                                                                                              │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-[↵/l] resume • [d] describe • [s] star • [esc/h] back • [a] files • [b] boards • [v] read • [:] cmd • [?] help
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+[↵] open • [/] filter • [tab] projects • [→←/lh] fold • [d] describe • [a] files • [b] boards • [v] read • [:] cmd • [?] help

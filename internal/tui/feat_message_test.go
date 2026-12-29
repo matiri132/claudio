@@ -10,6 +10,7 @@ import (
 
 	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/inbox"
+	"github.com/matiri132/claudio/internal/tree"
 )
 
 // sent records what sendMessage got, by pid, and fails the pids in fail.
@@ -48,26 +49,33 @@ func givePIDs(app *App) {
 	}
 }
 
-// focusCard puts the panel's cursor on the first card that matches.
-func focusCard(t *testing.T, app *App, match func(activity.Entry) bool) {
+// focusCard puts the tree's cursor on the first row that matches,
+// unfolding every row so none is hidden.
+func focusCard(t *testing.T, app *App, match func(tree.Row) bool) {
 	t.Helper()
 	v := app.Sessions()
-	v.setActivityFocus(true)
-	for i, it := range v.activityItemsCache {
-		if match(it.entry) {
-			v.activityIdx = i
+	for _, r := range v.treeRows {
+		if r.Expandable && !r.Expanded {
+			v.setFold(r.Key, true)
+		}
+	}
+	for i, r := range v.treeRows {
+		if match(r) {
+			v.treeIdx, v.treeSel = i, r.Key
 			return
 		}
 	}
-	t.Fatal("no such card in the panel")
+	t.Fatalf("no such row in the tree: %v", rowKeys(app))
 }
 
-func onBoard(name string) func(activity.Entry) bool {
-	return func(e activity.Entry) bool { return e.Board != nil && e.Board.Name == name }
+func onBoard(name string) func(tree.Row) bool {
+	return func(r tree.Row) bool { return r.Board != nil && r.Board.Name == name }
 }
 
-func onSession(id string) func(activity.Entry) bool {
-	return func(e activity.Entry) bool { return e.Session != nil && e.Session.ID == id }
+func onSession(id string) func(tree.Row) bool {
+	return func(r tree.Row) bool {
+		return r.Session != nil && r.Session.ID == id && r.Kind == tree.Session && !strings.HasPrefix(r.Key, "pin:")
+	}
 }
 
 func ctrlS(app *App) {

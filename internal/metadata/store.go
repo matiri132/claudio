@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 
@@ -14,9 +15,9 @@ import (
 	"github.com/matiri132/claudio/internal/pathutil"
 )
 
-// Entry holds per-project user overrides. Only Name (cosmetic rename),
-// Groups (user-defined supergroup membership) and Members (adopted sibling
-// paths) are honored today; Notes and Tag are reserved for future verbs.
+// Entry holds per-project user overrides. Name (cosmetic rename), Groups
+// (user-defined supergroup membership), Members (adopted sibling paths)
+// and Color are honored today; Notes and Tag are reserved for future verbs.
 type Entry struct {
 	Name    string   `toml:"name,omitempty"`
 	Notes   string   `toml:"notes,omitempty"`
@@ -34,7 +35,8 @@ func (e Entry) IsEmpty() bool {
 }
 
 // UserGroup is a user-defined supergroup that gathers multiple auto-detected
-// projects under a single label in the TUI. Cosmetic; no filesystem effect.
+// projects under a single label in the project table. Cosmetic; no
+// filesystem effect.
 type UserGroup struct {
 	Notes string `toml:"notes,omitempty"`
 }
@@ -42,8 +44,12 @@ type UserGroup struct {
 // SessionEntry is per-session metadata keyed by session UUID. Today only
 // Starred is honored; Notes is reserved for a future `:note` verb.
 type SessionEntry struct {
-	Starred bool   `toml:"starred,omitempty"`
-	Notes   string `toml:"notes,omitempty"`
+	Starred bool `toml:"starred,omitempty"`
+	// StarredAt is when the session was starred, in Unix nanoseconds: stars
+	// keep their number keys in that order. 0 for stars of earlier
+	// versions, which come first.
+	StarredAt int64  `toml:"starred_at,omitempty"`
+	Notes     string `toml:"notes,omitempty"`
 }
 
 func (e SessionEntry) IsEmpty() bool {
@@ -64,13 +70,20 @@ func (e RoadmapEntry) IsEmpty() bool {
 	return !e.Flagged && e.Upvotes == 0
 }
 
-// UIPrefs is small UI state that the user expects to survive a restart:
-// the activity-panel hide bit and whether its boards are minimized. The file stays a flat namespace under `[ui]` so future
-// toggles can land here without schema churn.
+// UIPrefs is small UI state that the user expects to survive a restart.
+// The file stays a flat namespace under `[ui]` so future toggles can land
+// here without schema churn.
 type UIPrefs struct {
-	HideActivity   bool `toml:"hide_activity,omitempty"`
-	MinimizeBoards bool `toml:"minimize_boards,omitempty"`
+	// ShowAll lists every session in the tree, not only the open and
+	// recent ones.
+	ShowAll bool `toml:"show_all,omitempty"`
+	// View is the home screen claudio opens on: "" for the session tree,
+	// ViewProjects for the project table. Tab switches and saves it.
+	View string `toml:"view,omitempty"`
 }
+
+// ViewProjects is UIPrefs.View for the project table.
+const ViewProjects = "projects"
 
 // Store is the in-memory view of ~/.config/claudio/projects.toml.
 type Store struct {
@@ -448,6 +461,10 @@ func (s *Store) ToggleStar(sessionID string) error {
 	}
 	e := s.sessions[sessionID]
 	e.Starred = !e.Starred
+	e.StarredAt = 0
+	if e.Starred {
+		e.StarredAt = time.Now().UnixNano()
+	}
 	if e.IsEmpty() {
 		delete(s.sessions, sessionID)
 	} else {
@@ -512,32 +529,34 @@ func (s *Store) AdjustRoadmapUpvotes(id string, delta int) error {
 
 // ----- UI prefs -----
 
-// HideActivity reports whether the user has hidden the activity panel of
-// the home screen with `:activity`. Persisted across restarts.
-func (s *Store) HideActivity() bool {
-	return s.ui.HideActivity
+// ShowAll reports whether the tree lists every session (`:activity`).
+func (s *Store) ShowAll() bool {
+	return s.ui.ShowAll
 }
 
-// ToggleActivityVisible flips the hide-activity-panel bit and persists.
-func (s *Store) ToggleActivityVisible() (hidden bool, err error) {
-	s.ui.HideActivity = !s.ui.HideActivity
-	return s.ui.HideActivity, s.Save()
+// ToggleShowAll flips ShowAll and persists.
+func (s *Store) ToggleShowAll() (all bool, err error) {
+	s.ui.ShowAll = !s.ui.ShowAll
+	return s.ui.ShowAll, s.Save()
 }
 
-// BoardsMinimized reports whether the activity panel draws every board as
-// a small square instead of a card.
-func (s *Store) BoardsMinimized() bool {
-	return s.ui.MinimizeBoards
+// View is the home screen to open on: "" or ViewProjects.
+func (s *Store) View() string {
+	return s.ui.View
 }
 
-// ToggleBoardsMinimized flips BoardsMinimized and persists.
-func (s *Store) ToggleBoardsMinimized() (minimized bool, err error) {
-	s.ui.MinimizeBoards = !s.ui.MinimizeBoards
-	return s.ui.MinimizeBoards, s.Save()
+// SetView stores the home screen to open on and persists it.
+func (s *Store) SetView(view string) error {
+	if s.ui.View == view {
+		return nil
+	}
+	s.ui.View = view
+	return s.Save()
 }
 
-// StarredIDs returns the UUIDs of all starred sessions, in stable
-// alphabetic order (callers usually re-sort by LastActivity).
+// StarredIDs returns the UUIDs of all starred sessions in the order they
+// were starred; stars of earlier versions, without a time, come first in
+// alphabetic order.
 func (s *Store) StarredIDs() []string {
 	if s.sessions == nil {
 		return nil
@@ -548,7 +567,13 @@ func (s *Store) StarredIDs() []string {
 			out = append(out, id)
 		}
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool {
+		a, b := s.sessions[out[i]].StarredAt, s.sessions[out[j]].StarredAt
+		if a != b {
+			return a < b
+		}
+		return out[i] < out[j]
+	})
 	return out
 }
 
