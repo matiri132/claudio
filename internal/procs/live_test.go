@@ -120,3 +120,28 @@ func TestBareClaudeHasNoSession(t *testing.T) {
 		t.Errorf("session = %q (found %v), want \"\"", got, ok)
 	}
 }
+
+// The helper subcommands of claude run no session: they are not live
+// sessions, and the caller must not guess one from their cwd. A session
+// started with a prompt, or through the version binary, still counts.
+func TestHelperProcessesAreNotSessions(t *testing.T) {
+	root, reg := useFakes(t)
+	fakeProc(t, root, reg, 20, []string{"/home/u/.local/bin/claude", "daemon", "run", "--origin", "transient"}, "500", "")
+	fakeProc(t, root, reg, 21, []string{"node", "/usr/lib/node_modules/@anthropic-ai/claude-code/claude/cli.js", "mcp", "serve"}, "500", "")
+	fakeProc(t, root, reg, 22, []string{"claude", "--dangerously-skip-permissions", "update"}, "500", "")
+	fakeProc(t, root, reg, 23, []string{"claude", "--model", "opus", "fix the daemon"}, "500", "")
+	fakeProc(t, root, reg, 24, []string{"/home/u/.local/share/claude/versions/2.1.358", "--session-id", idA}, "500", "")
+	fakeProc(t, root, reg, 25, []string{"claude", "bg-pty-host", "--", "/bin/claude", "--session-id", idB}, "500", "")
+	got := sessionByPID(t)
+	for _, pid := range []int{20, 21, 22} {
+		if _, ok := got[pid]; ok {
+			t.Errorf("helper pid %d listed as a session", pid)
+		}
+	}
+	if s, ok := got[23]; !ok || s != "" {
+		t.Errorf("a session started with a prompt: %q (found %v)", s, ok)
+	}
+	if got[24] != idA || got[25] != idB {
+		t.Errorf("sessions named by flag: 24 = %q, 25 = %q", got[24], got[25])
+	}
+}

@@ -51,7 +51,7 @@ func FindLiveProcesses() ([]LiveProcess, error) {
 			continue
 		}
 		args, ok := claudeArgs(pid)
-		if !ok {
+		if !ok || isHelper(args) {
 			continue
 		}
 		cwd, err := os.Readlink(filepath.Join(procRoot, e.Name(), "cwd"))
@@ -83,6 +83,40 @@ func claudeArgs(pid int) ([]string, bool) {
 		}
 	}
 	return nil, false
+}
+
+// helperCommands are the claude subcommands that run no session of their
+// own: the background-session supervisor (`claude daemon run`), the MCP
+// server (`claude mcp serve`), the installer, diagnostics and the
+// commands that manage background sessions from outside
+// (https://code.claude.com/docs/en/cli-reference). Such a process names no
+// session, so the cwd guess of the caller marked a closed session of its
+// folder as open: the supervisor runs in the home directory.
+var helperCommands = map[string]bool{
+	"agents": true, "attach": true, "auth": true, "auto-mode": true, "daemon": true,
+	"doctor": true, "gateway": true, "import": true, "install": true, "kill": true,
+	"logs": true, "mcp": true, "plugin": true, "plugins": true, "purge": true,
+	"respawn": true, "rm": true, "self-hosted-agent-proxy": true,
+	"self-hosted-runner": true, "setup-token": true, "stop": true,
+	"ultrareview": true, "update": true,
+}
+
+// isHelper reports whether a claude command line runs a helper subcommand:
+// its first argument after the claude binary that is not a flag.
+func isHelper(args []string) bool {
+	start := 1 // detected by its comm: the binary is the first argument
+	for i, a := range args {
+		if filepath.Base(a) == "claude" || strings.HasSuffix(a, "/claude/cli.js") {
+			start = i + 1
+			break
+		}
+	}
+	for _, a := range args[min(start, len(args)):] {
+		if !strings.HasPrefix(a, "-") {
+			return helperCommands[a]
+		}
+	}
+	return false
 }
 
 // sessionOf names the session a claude process is working on, or "" when it

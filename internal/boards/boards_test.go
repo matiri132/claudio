@@ -281,7 +281,9 @@ func TestStoreRoundTrip(t *testing.T) {
 }
 
 // A file of the first format, one board per project, is split into one
-// auto board per workspace, and kept beside once.
+// saved board per workspace, and kept beside once. Saved, because the
+// first format kept boards for good: an automatic save must not drop one
+// closed for weeks.
 func TestLoadMigratesTheFirstFormat(t *testing.T) {
 	testkit.Home(t)
 	v1 := `{"version":1,"boards":[{"project":"/p/acme","name":"acme","state":"suspended",
@@ -303,7 +305,7 @@ func TestLoadMigratesTheFirstFormat(t *testing.T) {
 		t.Fatalf("boards = %+v, want one per workspace", got)
 	}
 	a, b := got[0], got[1]
-	if a.Name != "acme · ws 3" || a.Kind != Auto || a.State != Suspended || !reflect.DeepEqual(ids(a), []string{idA, idC}) ||
+	if a.Name != "acme · ws 3" || a.Kind != Saved || a.State != Suspended || !reflect.DeepEqual(ids(a), []string{idA, idC}) ||
 		len(a.Layouts) != 1 || a.Layouts[0].Root.Split != "h" || a.Members[0].Project != "/p/acme" || a.ID == "" {
 		t.Errorf("first = %+v", a)
 	}
@@ -318,6 +320,9 @@ func TestLoadMigratesTheFirstFormat(t *testing.T) {
 	}
 	if again, _ := Load(); !reflect.DeepEqual(again, got) {
 		t.Errorf("migrated boards changed on rewrite:\n%+v\n%+v", again, got)
+	}
+	if kept := Reconcile(got, nil, time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), pol); len(kept) != 2 {
+		t.Errorf("an automatic save months later dropped migrated boards: %v", names(kept))
 	}
 }
 
