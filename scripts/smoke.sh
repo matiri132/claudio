@@ -150,6 +150,12 @@ fi
 out="$(run no-such-command 2>&1)"; code=$?
 [ "$code" -eq 2 ] && pass "unknown subcommand exits 2" || bad "unknown subcommand exit code $code" "$out"
 
+# update: a bad command line is refused before any download or build.
+out="$(run update --release --main 2>&1)"; code=$?
+[ "$code" -eq 2 ] && [[ "$out" == *"exclude each other"* ]] \
+  && pass "update refuses --release with --main, without touching the network" \
+  || bad "update --release --main exit code $code" "$out"
+
 # TUI: start in a pseudo-terminal, wait until the fixture project is on
 # screen, type :q and expect a clean exit. See scripts/tui-drive.py.
 if command -v python3 >/dev/null 2>&1; then
