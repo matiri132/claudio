@@ -58,6 +58,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch m.Action {
 		case "save":
 			hook = boardHooks.ToggleSaved
+		case "suspend":
+			hook = boardHooks.Suspend
 		case "delete":
 			hook = boardHooks.Delete
 		}
@@ -130,45 +132,28 @@ func (a *App) updateCommand(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return a, cmd
 }
 
-// tryComplete advances the command buffer in response to Tab. Two kinds
-// of completion are wired today:
-//
-//  1. `:group <verb> <partial...>` — longest-common-prefix against the
-//     set of existing user-group names.
-//  2. `:consolidate` (no arg yet) — suggest the cursor project's parent
+// tryComplete advances the command buffer in response to Tab:
+//   - `:group add|rm|remove|delete <partial>` completes a user group name.
+//   - `:consolidate` (no arg yet) suggests the cursor project's parent
 //     directory, since the common use case is "merge a sub-dir project
 //     into its parent". Displays as `~/...` when the parent lives under
-//     home so the suggestion reads the way users typically write paths.
+//     home so the suggestion reads the way users write paths.
 func (a *App) tryComplete() {
-	type spec struct{ prefix string }
-	prefixes := []spec{
-		{"group add "},
-		{"group rm "},
-		{"group remove "},
-		{"group delete "},
-	}
 	buf := a.command.Value()
-	for _, s := range prefixes {
-		if !strings.HasPrefix(buf, s.prefix) {
+	for _, prefix := range []string{"group add ", "group rm ", "group remove ", "group delete "} {
+		if !strings.HasPrefix(buf, prefix) {
 			continue
 		}
-		partial := buf[len(s.prefix):]
-		names := a.sessions.GroupNames()
+		partial := strings.ToLower(buf[len(prefix):])
 		var matches []string
-		lower := strings.ToLower(partial)
-		for _, n := range names {
-			if strings.HasPrefix(strings.ToLower(n), lower) {
+		for _, n := range a.sessions.GroupNames() {
+			if strings.HasPrefix(strings.ToLower(n), partial) {
 				matches = append(matches, n)
 			}
 		}
-		if len(matches) == 0 {
-			return
+		if common := longestCommonPrefix(matches); len(matches) > 0 && common != buf[len(prefix):] {
+			a.setCommand(prefix + common)
 		}
-		common := longestCommonPrefix(matches)
-		if common == partial {
-			return
-		}
-		a.setCommand(s.prefix + common)
 		return
 	}
 
@@ -191,22 +176,6 @@ func (a *App) tryComplete() {
 	}
 }
 
-func longestCommonPrefix(ss []string) string {
-	if len(ss) == 0 {
-		return ""
-	}
-	prefix := ss[0]
-	for _, s := range ss[1:] {
-		for !strings.HasPrefix(s, prefix) {
-			if prefix == "" {
-				return ""
-			}
-			prefix = prefix[:len(prefix)-1]
-		}
-	}
-	return prefix
-}
-
 // execCommand dispatches a single typed command line ("verb arg arg ...").
 // New commands plug in here.
 func (a *App) execCommand(line string) tea.Cmd {
@@ -223,6 +192,14 @@ func (a *App) execCommand(line string) tea.Cmd {
 		return a.cmdRename(line, args)
 	case "delete", "del", "rm":
 		return a.cmdDelete()
+	case "group":
+		return a.cmdGroup(line)
+	case "sessions":
+		a.sessions.ShowList(false)
+		return nil
+	case "projects":
+		a.sessions.ShowList(true)
+		return nil
 	case "trash":
 		return a.sessions.OpenTrash()
 	case "roadmap":
@@ -233,8 +210,6 @@ func (a *App) execCommand(line string) tea.Cmd {
 		return a.cmdMoveTo(line)
 	case "consolidate":
 		return a.cmdConsolidate(line)
-	case "group":
-		return a.cmdGroup(line)
 	case "new", "n":
 		return a.cmdNew(line)
 	default:
@@ -246,48 +221,48 @@ func (a *App) execCommand(line string) tea.Cmd {
 	}
 }
 
-// cmdGroup handles `:group <subverb> <name>` where <name> may contain spaces.
-// We split off the verb manually rather than relying on strings.Fields so the
-// full remaining text (group names like "Clientes Craftech") is preserved.
+func longestCommonPrefix(ss []string) string {
+	if len(ss) == 0 {
+		return ""
+	}
+	prefix := ss[0]
+	for _, s := range ss[1:] {
+		for !strings.HasPrefix(s, prefix) {
+			prefix = prefix[:len(prefix)-1]
+		}
+	}
+	return prefix
+}
+
+// cmdGroup handles `:group <subverb> <name>`, where <name> may contain
+// spaces ("Client work"): the rest of the line after the sub-verb.
 func (a *App) cmdGroup(line string) tea.Cmd {
 	rest := strings.TrimSpace(strings.TrimPrefix(line, "group"))
 	if rest == "" {
-		a.sessions.Warn(":group <create|add|rm> <name>")
+		a.sessions.Warn(":group <create|add|rm|delete> <name>")
 		return nil
 	}
 	parts := strings.SplitN(rest, " ", 2)
-	subVerb := parts[0]
-	var name string
+	sub, name := parts[0], ""
 	if len(parts) == 2 {
 		name = strings.TrimSpace(parts[1])
 	}
-	switch subVerb {
-	case "create":
-		if name == "" {
-			a.sessions.Warn(":group create <name>")
-			return nil
-		}
-		a.sessions.CreateUserGroup(name)
-	case "add":
-		if name == "" {
-			a.sessions.Warn(":group add <name>  (tab completes existing groups)")
-			return nil
-		}
-		a.sessions.AddCursorToGroup(name)
-	case "rm", "remove":
-		if name == "" {
-			a.sessions.Warn(":group rm <name>")
-			return nil
-		}
-		a.sessions.RemoveCursorFromGroup(name)
-	case "delete", "del":
-		if name == "" {
-			a.sessions.Warn(":group delete <name>")
-			return nil
-		}
-		a.sessions.RequestGroupDelete(name)
+	actions := map[string]func(string){
+		"create": a.sessions.CreateUserGroup,
+		"add":    a.sessions.AddCursorToGroup,
+		"rm":     a.sessions.RemoveCursorFromGroup,
+		"remove": a.sessions.RemoveCursorFromGroup,
+		"delete": a.sessions.RequestGroupDelete,
+		"del":    a.sessions.RequestGroupDelete,
+	}
+	act, ok := actions[sub]
+	switch {
+	case !ok:
+		a.sessions.Warn("unknown :group sub-command: " + sub)
+	case name == "":
+		a.sessions.Warn(":group " + sub + " <name>  (Tab completes existing groups)")
 	default:
-		a.sessions.Warn("unknown :group sub-command: " + subVerb)
+		act(name)
 	}
 	return nil
 }

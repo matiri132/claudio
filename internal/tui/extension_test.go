@@ -149,9 +149,9 @@ func TestCommandKeyOnlyInListModes(t *testing.T) {
 	}
 }
 
-func TestEnricherMarkerAndCardLines(t *testing.T) {
-	savedE, savedC, savedM := sessionEnrichers, sessionCardLines, sessionMarker
-	t.Cleanup(func() { sessionEnrichers, sessionCardLines, sessionMarker = savedE, savedC, savedM })
+func TestEnricherAndCardLines(t *testing.T) {
+	savedE, savedC := sessionEnrichers, sessionCardLines
+	t.Cleanup(func() { sessionEnrichers, sessionCardLines = savedE, savedC })
 
 	RegisterSessionEnricher(func(ss []domain.SessionSummary) {
 		for i := range ss {
@@ -164,24 +164,18 @@ func TestEnricherMarkerAndCardLines(t *testing.T) {
 	RegisterSessionCardLines(func(s domain.SessionSummary) []CardLine {
 		return []CardLine{{Label: "Extra:", Value: "status=" + s.Status}}
 	})
-	sessionMarker = func(s domain.SessionSummary) string {
-		if s.Status == domain.StatusWaiting {
-			return "?"
-		}
-		return idleGlyph
-	}
 
 	app := newTestApp(t)
-	press(app, "j", "enter")
+	id := selectSessionPrefix(t, app, "1111")
 	list := app.View()
 	if !strings.Contains(list, "ACME-118") || !strings.Contains(list, "custom title") {
-		t.Error("custom title not shown in the session list")
+		t.Errorf("custom title not shown in the tree:\n%s", list)
 	}
-	if !strings.Contains(list, "│ ?  ") {
-		t.Error("custom marker not shown in the session list")
-	}
-	press(app, "j", "d")
+	press(app, "d")
 	card := app.View()
+	if v := app.Sessions(); v.describedSession == nil || v.describedSession.ID != id {
+		t.Fatalf("d described %v, want %s", v.describedSession, id)
+	}
 	if !strings.Contains(card, "Extra:") || !strings.Contains(card, "status=waiting") {
 		t.Error("registered card line missing from the describe card")
 	}

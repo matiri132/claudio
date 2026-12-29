@@ -20,7 +20,7 @@ type Command struct {
 	// Help is the one-line description in the help card.
 	Help string
 	// Key, when set, is a single key that runs the command with no
-	// arguments from the project list and the session list.
+	// arguments from the session tree.
 	Key string
 	// KeyHelp describes Key in the help card.
 	KeyHelp string
@@ -48,8 +48,8 @@ var reservedKeys = map[string]bool{
 var builtinVerbs = map[string]bool{
 	"q": true, "quit": true, "exit": true, "rename": true, "delete": true, "del": true,
 	"rm": true, "trash": true, "roadmap": true, "move": true, "mv": true, "move-to": true,
-	"moveto": true, "mt": true, "consolidate": true, "group": true, "new": true, "n": true,
-	"starred": true, "stared": true, "star": true,
+	"moveto": true, "mt": true, "consolidate": true, "new": true, "n": true,
+	"starred": true, "stared": true, "star": true, "sessions": true, "projects": true, "group": true,
 }
 
 // RegisterCommand adds a command. It panics on a duplicate verb or key:
@@ -113,7 +113,11 @@ type commandHelp struct{ usage, help string }
 
 // builtinCommandHelp documents the verbs execCommand handles itself.
 var builtinCommandHelp = []commandHelp{
-	{":sessions", "the project list (home)"},
+	{":sessions", "the session tree (home); Tab switches to the projects"},
+	{":projects", "every project in a table; Enter lists all its sessions"},
+	{":group create <name>", "new user group of the project table"},
+	{":group add|rm <name>", "put the project in the group, or take it out (Tab completes)"},
+	{":group delete <name>", "delete the group, after asking; projects stay"},
 	{":new", "new session in the project, or new project"},
 	{":rename <name>", "rename the project (\"\" clears it)"},
 	{":move", "move the session to another folder (browser)"},
@@ -122,7 +126,6 @@ var builtinCommandHelp = []commandHelp{
 	{":delete", "send the session to the trash, after asking"},
 	{":trash", "the trash; Enter restores"},
 	{":roadmap", "BACKLOG.md; f flags, +/- vote"},
-	{":group create|add|rm|delete N", "user groups (Tab completes the name)"},
 	{":q", "quit"},
 }
 

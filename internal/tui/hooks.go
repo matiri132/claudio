@@ -95,26 +95,6 @@ func extraSessionCardLines(s domain.SessionSummary) []string {
 	return out
 }
 
-// sessionMarker returns the one-cell glyph in the first column of the
-// session list. The status feature replaces it to show more than
-// live / idle. It must return plain text: the table measures cells without
-// understanding ANSI escapes.
-var sessionMarker = func(s domain.SessionSummary) string {
-	if s.Live {
-		return liveGlyph
-	}
-	return idleGlyph
-}
-
-// groupMarker is the glyph of a project row in the project list. Like
-// sessionMarker it must return plain text, one cell wide.
-var groupMarker = func(g domain.Group) string {
-	if g.LiveSessions > 0 {
-		return liveGlyph
-	}
-	return " "
-}
-
 // headerParts add segments after the counts of the header. A part that
 // returns "" is skipped. They run on every render, so they must only read
 // values computed elsewhere.
@@ -125,37 +105,9 @@ func RegisterHeaderPart(fn func(groups []domain.Group) string) {
 	headerParts = append(headerParts, fn)
 }
 
-// MainPanel draws a box between the header and the project list, shown in
-// the project list only. It returns the box's lines, borders included, for
-// the given width, or nil to show nothing. It runs on every render and
-// must only read values computed elsewhere.
-type MainPanel func(width int) []string
-
-var mainPanels []MainPanel
-
-// RegisterMainPanel adds a panel above the project list.
-func RegisterMainPanel(fn MainPanel) {
-	mainPanels = append(mainPanels, fn)
-}
-
-// PanelsChangedMsg is returned by a feature whose panel may have changed
-// height, so the list resizes the table to the room left.
+// PanelsChangedMsg is returned by a feature whose boards may have
+// changed, so the tree shows them without waiting for the next refresh.
 type PanelsChangedMsg struct{}
-
-// mainPanelMinHeight: below it the panels are hidden and the table keeps
-// the room.
-const mainPanelMinHeight = 30
-
-func (v *SessionsView) mainPanelLines() []string {
-	if v.mode != modeGroups || v.width < 60 || v.height < mainPanelMinHeight {
-		return nil
-	}
-	var out []string
-	for _, p := range mainPanels {
-		out = append(out, p(v.width)...)
-	}
-	return out
-}
 
 // headerMetrics are "label value" segments on the right of the header,
 // before the rate limits. They are called on every render, so they must

@@ -94,27 +94,15 @@ func TestSnapshots(t *testing.T) {
 	})
 	t.Run("describe_group", func(t *testing.T) {
 		app := newTestApp(t)
-		press(app, "j", "d")
+		selectRow(t, app, "p:/home/u/acme-api")
+		press(app, "d")
 		snapshot(t, app, "describe_group")
-	})
-	t.Run("detail", func(t *testing.T) {
-		app := newTestApp(t)
-		press(app, "j", "enter")
-		snapshot(t, app, "detail")
 	})
 	t.Run("describe_session", func(t *testing.T) {
 		app := newTestApp(t)
-		press(app, "j", "enter", "j", "d")
+		selectSessionPrefix(t, app, "1111")
+		press(app, "d")
 		snapshot(t, app, "describe_session")
-	})
-	// Enter must work on a fresh start, without moving the cursor first.
-	t.Run("enter_on_start", func(t *testing.T) {
-		app := newTestApp(t)
-		press(app, "enter")
-		if app.sessions.mode != modeDetail {
-			t.Fatalf("Enter on start: mode = %d, want modeDetail", app.sessions.mode)
-		}
-		snapshot(t, app, "enter_on_start")
 	})
 	t.Run("help", func(t *testing.T) {
 		app := newTestApp(t)

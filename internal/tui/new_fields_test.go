@@ -47,12 +47,12 @@ func launchCmd(app *App, cmd tea.Cmd) {
 	}
 }
 
-// openTaskStep opens the first project and starts :new in it, which goes
-// straight to the task of a new session.
+// openTaskStep puts the cursor on a session and starts :new, which goes
+// straight to the task of a new session in its project.
 func openTaskStep(t *testing.T) *App {
 	t.Helper()
 	app := newTestApp(t)
-	press(app, "enter")
+	selectSessionPrefix(t, app, "3333")
 	press(app, ":", "n", "e", "w", "enter")
 	if !app.sessions.newAskingTask {
 		t.Fatalf("not on the task step:\n%s", app.View())

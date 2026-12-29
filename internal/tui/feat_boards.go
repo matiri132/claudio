@@ -30,15 +30,15 @@ import (
 // (internal/boards). Every few minutes claudio reads the screen: a
 // workspace with [boards] min_sessions claudio sessions or more and
 // nothing else becomes an
-// auto board, and every open board follows its sessions. The activity
-// panel shows them as cards beside each project they touch; w there saves
-// one so it stays listed. b opens the board list, where a board is
+// auto board, and every open board follows its sessions. The tree shows
+// each one as a row under every project it touches; w there saves one so
+// it stays listed. b opens the board list, where a board is
 // suspended (its windows close and its sessions end) and resumed later on
 // a new, empty workspace with the same layout.
 
 // boardsState is what the feature knows between refreshes. Background
-// commands and the refresh observer write it; the panel and the board
-// list read it while drawing.
+// commands and the refresh observer write it; the tree and the board list
+// read it while drawing.
 type boardsState struct {
 	mu       sync.Mutex
 	list     []boards.Board
@@ -315,7 +315,7 @@ func offAtTryLevel(what string) (ResultMsg, bool) {
 
 // closeAndDeleteBoardCmd closes the windows of the board's sessions that
 // are open, wherever they are, waits for those sessions to end and then
-// forgets the board: D in the activity panel. The conversations are kept.
+// forgets the board: D on its row of the tree. The conversations are kept.
 func closeAndDeleteBoardCmd(cfg config.Config, id string) tea.Cmd {
 	groups := boardsSt.currentGroups()
 	return func() tea.Msg {
@@ -435,7 +435,7 @@ func setKindCmd(cfg config.Config, id string, kind boards.Kind) tea.Cmd {
 		case !ok:
 			return ResultMsg{Warn: "that board is gone"}
 		case kind == boards.Saved:
-			return ResultMsg{Info: "saved " + b.Name + ": it stays in the activity panel until you forget it (x in the board list)"}
+			return ResultMsg{Info: "saved " + b.Name + ": it stays listed until you forget it (x in the board list)"}
 		}
 		return ResultMsg{Info: b.Name + " is an auto board again: " + autoFate(cfg)}
 	}
@@ -590,9 +590,9 @@ func minInt(a, b int) int {
 	return b
 }
 
-// activityBoards lists the boards for the activity panel of the home
-// screen: a card beside each project the board touches. It reads the
-// boards kept in memory.
+// activityBoards lists the boards for the tree of the home screen: a row
+// under each project the board touches. It reads the boards kept in
+// memory.
 func activityBoards() ([]activity.Board, error) {
 	v := boardsSt.view()
 	out := make([]activity.Board, 0, len(v.list))
@@ -847,7 +847,7 @@ func (o *boardsOverlay) HelpLine() string {
 }
 
 // boardTarget is the board a :board command acts on: the one named, else
-// the one under the cursor of the board list or the activity panel, else
+// the one under the cursor of the board list or the tree, else
 // the one that holds the session under the cursor, else the only board of
 // the project under the cursor.
 func boardTarget(a *App, name string) (boards.Board, error) {
@@ -864,16 +864,9 @@ func boardTarget(a *App, name string) (boards.Board, error) {
 		}
 	}
 	v := a.Sessions()
-	if it := v.activityCursor(); it != nil {
-		if it.entry.Board != nil {
-			if b, ok := boards.Find(list, it.entry.Board.ID); ok {
-				return b, nil
-			}
-		}
-		if it.entry.Session != nil {
-			if b, ok := boards.Holding(list, it.entry.Session.ID); ok {
-				return b, nil
-			}
+	if cb := v.cursorBoard(); cb != nil {
+		if b, ok := boards.Find(list, cb.ID); ok {
+			return b, nil
 		}
 	}
 	if s := v.CursorSession(); s != nil {
@@ -899,7 +892,7 @@ func boardTarget(a *App, name string) (boards.Board, error) {
 		}
 		return boards.Board{}, fmt.Errorf("%d boards hold sessions of %s: name one, :board <verb> <name>", len(found), pathutil.FriendlyName(g.Path))
 	}
-	return boards.Board{}, fmt.Errorf("put the cursor on a board in the activity panel, or name it: :board <verb> <name>")
+	return boards.Board{}, fmt.Errorf("put the cursor on a board of the tree, or name it: :board <verb> <name>")
 }
 
 func init() {
@@ -914,11 +907,12 @@ func init() {
 	)
 	RegisterLoadedObserver(boardsSt.observe)
 	RegisterBoards(BoardHooks{
-		List: activityBoards,
-		Open: func(a *App, b activity.Board) tea.Cmd {
-			return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, ""))
-		},
+		List:        activityBoards,
+		Open:        func(a *App, b activity.Board) tea.Cmd { return resumeBoardCmd(a.Config(), b.ID) },
 		ToggleSaved: func(a *App, b activity.Board) tea.Cmd { return toggleSavedCmd(a.Config(), b.ID) },
+		Suspend: func(a *App, b activity.Board) tea.Cmd {
+			return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, "suspend"))
+		},
 		Delete: func(a *App, b activity.Board) tea.Cmd {
 			return a.OpenOverlay(newBoardsOverlay(a.Config(), b.ID, "delete"))
 		},

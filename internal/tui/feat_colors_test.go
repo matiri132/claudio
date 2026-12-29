@@ -6,7 +6,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
 	"github.com/matiri132/claudio/internal/clients"
@@ -40,29 +39,11 @@ func TestProjectNamesAreColoured(t *testing.T) {
 			t.Errorf("%s is not painted in %s", name, hex)
 		}
 	}
-	// Painting must not move columns: the WORKING DIR column starts at the
-	// same screen column on both project rows.
-	var cols []int
-	for _, l := range strings.Split(view, "\n") {
-		plain := ansi.Strip(l)
-		if i := strings.Index(plain, "/home/u/"); i >= 0 && strings.Contains(plain, "-") {
-			cols = append(cols, ansi.StringWidth(plain[:i]))
-		}
-	}
-	if len(cols) < 2 || cols[0] != cols[1] {
-		t.Errorf("WORKING DIR column positions: %v", cols)
-	}
-
-	// The session list paints the project column too.
-	press(app, "j", "enter")
-	if !strings.Contains(app.View(), rgbSeq(acme)+"acme-api") {
-		t.Error("session list does not paint the project")
-	}
 }
 
 func TestColorPicker(t *testing.T) {
 	app := newTestApp(t)
-	press(app, "j") // acme-api in the project list
+	selectRow(t, app, "p:/home/u/acme-api")
 	app.commandMode = false
 	app.execCommand("color")
 	p, ok := app.Overlay().(*colorPicker)
@@ -127,7 +108,7 @@ func TestColorSubcommands(t *testing.T) {
 		// cursor starts on the first project: the picker opens
 		app.OpenOverlay(nil)
 	}
-	press(app, "j")
+	selectRow(t, app, "p:/home/u/acme-api")
 	if res, _ := exec1(t, app, "color client #abc").(ResultMsg); !strings.Contains(res.Info, "client acme-api is now #aabbcc") {
 		t.Errorf("client set: %+v", res)
 	}

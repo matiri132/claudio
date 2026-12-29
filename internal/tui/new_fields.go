@@ -41,10 +41,10 @@ func newTextField() textarea.Model {
 }
 
 // typingText reports whether a field of the list is taking text (a :new
-// step or a new folder in the :move browser), so keys such as ':' belong to
-// the text and not to claudio.
+// step, a new folder in the :move browser or the / filter), so keys such
+// as ':' belong to the text and not to claudio.
 func (v *SessionsView) typingText() bool {
-	if v.mode == modeMove && v.moveCreateMode {
+	if v.mode == modeMove && v.moveCreateMode || v.mode == modeGroups && v.filtering {
 		return true
 	}
 	if v.mode != modeNew {

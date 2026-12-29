@@ -40,7 +40,7 @@ func TestTicketAndTitleCells(t *testing.T) {
 func onSession1111(t *testing.T) *App {
 	t.Helper()
 	app := newTestApp(t)
-	press(app, "j", "enter", "j")
+	selectSessionPrefix(t, app, "1111")
 	if s := app.Sessions().CursorSession(); s == nil || !strings.HasPrefix(s.ID, "1111") {
 		t.Fatalf("cursor not on session 1111: %+v", s)
 	}
@@ -134,7 +134,7 @@ func TestTicketCommandRefusals(t *testing.T) {
 // title as the summary.
 func TestTicketAddOnSessionWithoutOwnTitle(t *testing.T) {
 	app := newTestApp(t)
-	press(app, "j", "enter") // session 2222: "Rotate TLS certificates", generated
+	selectSessionPrefix(t, app, "2222") // "Rotate TLS certificates", generated
 	s := app.Sessions().CursorSession()
 	if s.CustomTitle != "" {
 		t.Fatalf("fixture changed: %q", s.CustomTitle)

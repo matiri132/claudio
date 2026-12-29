@@ -1,0 +1,40 @@
+claudio  ▸  :sessions   ! 1 needs you  ◐ 1 working  ✓ 1 unseen  3 open · 6 sessions                today —   5h —   7d —
+╭─ Sessions ───────────────────────────────────────────────────────────────────────────────────────────────────── all ─╮
+│  ▾ ★ PINNED                                                                                                        1 │
+│    ▌  OPS-7  ○ closed  globex-infra                                                                               ★1 │
+│    ▌ terraform state migration                                                                                   30d │
+│  ▾ acme-api  /home/u/acme-api                                                                            ! 2/4    1m │
+│ ❯  ▌  ACME-130  ! needs you 40s                                                                                      │
+│    ▌ rotate TLS certificates                                                                                18% · 2m │
+│    ▌  ACME-118 +1  ◐ working 3m                                                                                      │
+│    ▌ nightly ETL retries                                                                            62% · $3.10 · 1m │
+│    ▌ ○ closed                                                                                                        │
+│    ▌ explore flaky tests                                                                                          1d │
+│    ▌ ○ closed                                                                                                        │
+│    ▌ old spike                                                                                                   20d │
+│  ▾ initech-web  /home/u/initech-web                                                                      ✓ 1/1    2m │
+│    ▌  WEB-42  ✓ done 2m                                                                                              │
+│    ▌ landing page copy                                                                                      91% · 2m │
+│  ▸ globex-infra  /home/u/globex-infra                                                                        1   30d │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+every session, under its project (:activity lists the open and recent ones)
+[↵] open • [/] filter • [tab] projects • [s] star • [M] message • [→←/lh] fold • [d] describe • [D] delete • [?] help

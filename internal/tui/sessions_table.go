@@ -1,27 +1,44 @@
 package tui
 
 import (
-	"fmt"
+	"slices"
 	"time"
 
-	"github.com/matiri132/claudio/internal/tui/table"
+	"github.com/charmbracelet/lipgloss"
 
 	"github.com/matiri132/claudio/internal/domain"
-	"github.com/matiri132/claudio/internal/pathutil"
+	"github.com/matiri132/claudio/internal/tui/table"
+	"github.com/matiri132/claudio/internal/tui/theme"
 )
 
+// tableMode is the view whose table is on screen: the mode itself, or
+// the project table a card or a flow was opened over. modeGroups when no
+// table is on screen; the tree draws itself.
+func (v *SessionsView) tableMode() viewMode {
+	switch v.mode {
+	case modeProjects, modeDetail, modeTrash, modeConfirmRestore, modeRoadmap, modeMove, modeConfirmMove:
+		return v.mode
+	case modeHelp:
+		return modeGroups
+	}
+	return v.listMode
+}
+
+// rebuildTable refreshes the table on screen: a project table, the trash,
+// the move browser or the roadmap.
 func (v *SessionsView) rebuildTable() {
 	var cols []table.Column
 	var rows []table.Row
-	switch v.mode {
-	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeConfirmConsolidate, modeNew:
-		cols = groupColumns(v.width)
+	mode := v.tableMode()
+	switch mode {
+	case modeProjects:
+		// Two cells narrower than the screen: the titled box keeps a
+		// space inside each border, as the tree's.
+		cols = groupColumns(v.width - 2)
 		rows = v.groupRows()
-	case modeDetail, modeDescribeSession, modeConfirmDelete:
-		cols = detailColumns(v.width)
-		if v.selected != nil {
-			rows = v.detailRows(v.selected.Sessions)
-		}
+	case modeDetail:
+		cols = detailColumns(v.width - 2)
+		rows = v.detailRows()
 	case modeTrash, modeConfirmRestore:
 		cols = trashColumns(v.width)
 		rows = v.trashRows()
@@ -31,15 +48,15 @@ func (v *SessionsView) rebuildTable() {
 	case modeMove, modeConfirmMove:
 		cols = moveColumns(v.width)
 		rows = v.moveRows()
+	default:
+		return
 	}
-	// After the rows: the activity panel's height depends on how many
-	// project rows there are.
 	height := 20
 	if v.height > 0 {
 		height = v.tableViewportHeight()
 	}
 
-	layoutKey := columnLayoutKey(v.mode)
+	layoutKey := columnLayoutKey(mode)
 	prevKey := columnLayoutKey(v.lastBuiltMode)
 	if !v.tableInitialized || layoutKey != prevKey {
 		t := table.New(
@@ -48,7 +65,7 @@ func (v *SessionsView) rebuildTable() {
 			table.WithFocused(true),
 			table.WithHeight(height),
 		)
-		t.SetStyles(tableStyles(false))
+		t.SetStyles(tableStyles())
 		v.table = t
 		v.tableInitialized = true
 	} else {
@@ -59,22 +76,39 @@ func (v *SessionsView) rebuildTable() {
 		v.table.SetRows(rows)
 		v.table.SetHeight(height)
 	}
-	v.lastBuiltMode = v.mode
-	v.restoreCursor()
+	v.lastBuiltMode = mode
+	v.restoreCursor(mode)
 	// The table is created before the first load, when it has no rows, and
 	// bubbles clamps the cursor to -1 in that state. Without this, Enter and
 	// d are ignored on a fresh start until the cursor is moved by hand.
 	if v.table.Cursor() < 0 && len(v.table.Rows()) > 0 {
 		v.table.SetCursor(0)
 	}
-	v.syncTableFocus()
+	// Track where the cursor landed, which may not be the row it was on
+	// (a project gone into a folded group).
+	v.captureCursor()
+}
+
+// tableStyles are the styles of the tables.
+func tableStyles() table.Styles {
+	st := table.DefaultStyles()
+	st.Header = st.Header.
+		BorderStyle(lipgloss.NormalBorder()).
+		BorderForeground(theme.Border).
+		BorderBottom(true).
+		Bold(true)
+	st.Selected = st.Selected.
+		Foreground(theme.SelectedFg).
+		Background(theme.SelectedBg).
+		Bold(true)
+	return st
 }
 
 func columnLayoutKey(m viewMode) int {
 	switch m {
-	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeConfirmConsolidate, modeNew:
+	case modeProjects:
 		return 1
-	case modeDetail, modeDescribeSession, modeConfirmDelete:
+	case modeDetail:
 		return 2
 	case modeTrash, modeConfirmRestore:
 		return 3
@@ -95,15 +129,14 @@ func (v *SessionsView) captureCursor() {
 		return
 	}
 	switch v.mode {
-	case modeGroups:
-		if idx >= 0 && idx < len(v.displayRows) {
-			dr := v.displayRows[idx]
-			if dr.kind == rowUserGroup {
-				v.cursorUserGroup = dr.userGroup.Name
-				v.cursorGroupPath = ""
-			} else if dr.kind == rowAutoGroup {
-				v.cursorGroupPath = dr.autoGroup.Path
-				v.cursorUserGroup = ""
+	case modeProjects:
+		if idx < len(v.projectRows) {
+			r := v.projectRows[idx]
+			v.cursorUserGroup, v.cursorGroupPath = "", ""
+			if r.user != nil {
+				v.cursorUserGroup = r.user.Name
+			} else {
+				v.cursorGroupPath = r.group.Path
 			}
 		}
 	case modeDetail:
@@ -129,28 +162,30 @@ func (v *SessionsView) captureCursor() {
 	}
 }
 
-func (v *SessionsView) restoreCursor() {
-	switch v.mode {
-	case modeGroups, modeDescribeGroup, modeConfirmGroupDelete, modeConfirmConsolidate:
-		if v.cursorUserGroup != "" {
-			for i, dr := range v.displayRows {
-				if dr.kind == rowUserGroup && dr.userGroup.Name == v.cursorUserGroup {
-					v.table.SetCursor(i)
-					return
-				}
-			}
-		}
-		if v.cursorGroupPath == "" {
-			return
-		}
-		for i, dr := range v.displayRows {
-			if dr.kind == rowAutoGroup && dr.autoGroup.Path == v.cursorGroupPath {
+func (v *SessionsView) restoreCursor(mode viewMode) {
+	switch mode {
+	case modeProjects:
+		for i, r := range v.projectRows {
+			if r.user != nil && r.user.Name == v.cursorUserGroup ||
+				r.group != nil && v.cursorUserGroup == "" && r.group.Path == v.cursorGroupPath {
 				v.table.SetCursor(i)
 				return
 			}
 		}
-	case modeDetail, modeDescribeSession, modeConfirmDelete:
-		if v.cursorSessionID == "" || v.selected == nil {
+		// The project went into a folded group (:group add): the cursor
+		// goes to the group.
+		for i, r := range v.projectRows {
+			if r.user != nil && slices.ContainsFunc(r.user.Members, func(g *domain.Group) bool { return g.Path == v.cursorGroupPath }) {
+				v.table.SetCursor(i)
+				return
+			}
+		}
+	case modeDetail:
+		if v.selected == nil {
+			return
+		}
+		if v.cursorSessionID == "" {
+			v.table.SetCursor(0)
 			return
 		}
 		for i, s := range v.selected.Sessions {
@@ -250,20 +285,18 @@ func tableInterior(termWidth, ncols int) int {
 }
 
 // tableViewportHeight computes how many rows the table can use given the
-// current terminal height: what listChrome leaves, minus the activity
-// panel below the table on the home screen.
+// current terminal height: what listChrome leaves.
 func (v *SessionsView) tableViewportHeight() int {
-	return maxInt(5, v.height-v.listChrome()-v.activityRows())
+	return maxInt(5, v.height-v.listChrome())
 }
 
 // listChrome is the number of rows around the table: the header, the body
-// box border, the toast and the footer, plus the panels above the table.
+// box border, the toast and the footer.
 func (v *SessionsView) listChrome() int {
 	chrome := frameChrome + 1 // + a row of slack, as before the header
-	if v.shouldBoxBody() {
+	if v.shouldBoxBody() || v.inTitledTable() {
 		chrome += 2 // body box top + bottom border
 	}
-	chrome += len(v.mainPanelLines())
 	return chrome
 }
 
@@ -272,51 +305,4 @@ func ageOrDash(t time.Time) string {
 		return "—"
 	}
 	return humanAge(timeNow().Sub(t))
-}
-
-func detailColumns(termWidth int) []table.Column {
-	base := []table.Column{
-		{Title: " ", Width: 2},
-		{Title: "PROJECT", Width: 18},
-		{Title: "WORKING DIR", Width: 28},
-		{Title: "TICKET", Width: ticketColWidth},
-		{Title: "TITLE", Width: 32},
-		{Title: "MODEL", Width: 16},
-		{Title: "CTX", Width: 5},
-		{Title: "TURNS", Width: 6},
-		{Title: "TOKENS", Width: 10},
-		{Title: "LAST", Width: 8},
-	}
-	return scaleCols(base, tableInterior(termWidth, len(base)), []int{1, 2, 4}, []int{10, 15, 20})
-}
-
-func (v *SessionsView) detailRows(ss []domain.SessionSummary) []table.Row {
-	rows := make([]table.Row, 0, len(ss))
-	project := ""
-	if v.selected != nil {
-		project = pathutil.FriendlyName(v.selected.Path)
-		if v.meta != nil {
-			project = v.meta.DisplayName(v.selected.Path, project)
-		}
-	}
-	for _, s := range ss {
-		marker := sessionMarker(s)
-		ctx := "—"
-		if s.ContextPct != nil {
-			ctx = fmt.Sprintf("%.0f%%", *s.ContextPct)
-		}
-		rows = append(rows, table.Row{
-			marker,
-			colorName(truncate(pathutil.FriendlyName(s.DisplayPath()), 17), v.colorOf(s.DisplayPath(), project).Background),
-			truncate(pathutil.Display(s.DisplayPath()), 27),
-			ticketCell(s),
-			truncate(titleCell(s), 31),
-			truncate(shortModel(s.Model), 15),
-			ctx,
-			fmt.Sprintf("%d", s.Turns),
-			humanInt(s.TotalTokens()),
-			humanAge(timeNow().Sub(s.LastActivity)),
-		})
-	}
-	return rows
 }

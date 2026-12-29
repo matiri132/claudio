@@ -9,7 +9,7 @@ import (
 
 func TestCustomTitleAndTicketsFromFixture(t *testing.T) {
 	app := newTestApp(t)
-	press(app, "j", "enter")
+	selectSessionPrefix(t, app, "1111")
 	list := app.View()
 	// Tickets have their own column; the title column shows the summary.
 	if !strings.Contains(list, "ACME-118 +1") || !strings.Contains(list, "nightly ETL retries") {
@@ -18,7 +18,7 @@ func TestCustomTitleAndTicketsFromFixture(t *testing.T) {
 	if strings.Contains(list, "Add retries to nightly ETL") {
 		t.Error("generated title still shown for a session that has its own")
 	}
-	press(app, "j", "d")
+	press(app, "d")
 	card := app.View()
 	if !strings.Contains(card, "Tickets:") || !strings.Contains(card, "ACME-118, ACME-121") {
 		t.Errorf("describe card does not list the tickets:\n%s", card)
@@ -33,7 +33,7 @@ func TestTitleCommand(t *testing.T) {
 		t.Error(":title outside a session list must explain itself")
 	}
 
-	press(app, "j", "enter") // acme-api; cursor on its first session (2222)
+	selectSessionPrefix(t, app, "2222")
 	typeCommand(app, "title")
 	if !strings.Contains(app.View(), ":title <text>") {
 		t.Error(":title without text must show its usage")

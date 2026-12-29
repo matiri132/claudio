@@ -14,7 +14,7 @@ import (
 func openArtifactsOn(t *testing.T) *App {
 	t.Helper()
 	app := newTestApp(t)
-	press(app, "j", "enter", "j") // acme-api, second session = 1111
+	selectSessionPrefix(t, app, "1111") // acme-api, second session = 1111
 	if s := app.Sessions().CursorSession(); s == nil || !strings.HasPrefix(s.ID, "1111") {
 		t.Fatalf("cursor not on session 1111: %+v", s)
 	}
@@ -98,7 +98,8 @@ func TestArtifactsKeyAndGuard(t *testing.T) {
 	if app.Overlay() != nil || !strings.Contains(app.View(), "needs a session under the cursor") {
 		t.Error("a in the project list must warn, not open")
 	}
-	press(app, "j", "enter", "a")
+	selectSessionPrefix(t, app, "2222")
+	press(app, "a")
 	if app.Overlay() == nil {
 		t.Error("a in the session list must open :artifacts")
 	}
@@ -106,7 +107,7 @@ func TestArtifactsKeyAndGuard(t *testing.T) {
 
 func TestArtifactsEmptySession(t *testing.T) {
 	app := newTestApp(t)
-	press(app, "j", "enter") // first session of acme-api = 2222, no files
+	selectSessionPrefix(t, app, "2222") // no files
 	app.commandMode = false
 	send(app, app.execCommand("art")())
 	if !strings.Contains(app.View(), "has not written or edited any file") {

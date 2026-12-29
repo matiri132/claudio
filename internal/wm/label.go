@@ -26,6 +26,21 @@ func Marker(sessionID string) string {
 	return "[" + clean + "]"
 }
 
+// MarkerIn is the marker at the end of a window title, "" when the title
+// does not end with one.
+func MarkerIn(title string) string {
+	title = strings.TrimSpace(title)
+	i := strings.LastIndexByte(title, '[')
+	if i < 0 || !strings.HasSuffix(title, "]") {
+		return ""
+	}
+	m := title[i:]
+	if Marker(m) != m {
+		return ""
+	}
+	return m
+}
+
 // Sanitize makes text safe to place in a window title. Titles are written
 // to the terminal inside an escape sequence, and a session title is text a
 // model wrote: control characters (ESC, BEL, newlines) are removed so it

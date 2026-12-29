@@ -10,7 +10,7 @@ import (
 func openViewOn(t *testing.T) *App {
 	t.Helper()
 	app := newTestApp(t)
-	press(app, "j", "enter", "j") // acme-api, session 1111
+	selectSessionPrefix(t, app, "1111") // acme-api, session 1111
 	app.commandMode = false
 	cmd := app.execCommand("view")
 	if cmd == nil || app.Overlay() == nil {
@@ -134,7 +134,8 @@ func TestViewKeyAndGuard(t *testing.T) {
 	if app.Overlay() != nil || !strings.Contains(app.View(), "needs a session under the cursor") {
 		t.Error("v in the project list must warn, not open")
 	}
-	press(app, "j", "enter", "v")
+	selectSessionPrefix(t, app, "2222")
+	press(app, "v")
 	if app.Overlay() == nil {
 		t.Error("v in the session list must open :view")
 	}

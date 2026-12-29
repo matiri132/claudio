@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/matiri132/claudio/internal/wm"
 )
 
@@ -38,10 +40,10 @@ func stubFocus(t *testing.T, vars map[string]string, tools []string, reply strin
 func TestEnterOnLiveSessionFocusesItsWindow(t *testing.T) {
 	calls := stubFocus(t, map[string]string{"XDG_CURRENT_DESKTOP": "i3"}, []string{"i3-msg"}, `[{"success":true}]`)
 	app := newTestApp(t)
-	press(app, "j", "enter", "j") // session 1111
+	selectSessionPrefix(t, app, "1111")
 	app.Sessions().CursorSession().Live = true
 
-	cmd := app.Sessions().spawnSelected()
+	_, cmd := app.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	if cmd == nil {
 		t.Fatal("no command for a live session")
 	}
@@ -59,7 +61,7 @@ func TestEnterOnLiveSessionFocusesItsWindow(t *testing.T) {
 
 func TestFocusFailuresAreExplained(t *testing.T) {
 	app := newTestApp(t)
-	press(app, "j", "enter", "j")
+	selectSessionPrefix(t, app, "1111")
 	s := *app.Sessions().CursorSession()
 
 	stubFocus(t, map[string]string{"XDG_CURRENT_DESKTOP": "i3"}, []string{"i3-msg"}, `[{"success":false,"error":"No window matches given criteria"}]`)
@@ -74,7 +76,7 @@ func TestFocusFailuresAreExplained(t *testing.T) {
 
 func TestWindowTitleOfASession(t *testing.T) {
 	app := newTestApp(t)
-	press(app, "j", "enter", "j")
+	selectSessionPrefix(t, app, "1111")
 	v := app.Sessions()
 	s := *v.CursorSession()
 	if got := v.windowTitle(s); got != "acme-api · ACME-118 ACME-121 nightly ETL retries [11111111]" {

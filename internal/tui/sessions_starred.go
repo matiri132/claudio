@@ -6,9 +6,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-// Starred sessions live in the activity panel of the home screen (see
-// sessions_activity.go): they are always listed there, and the first nine
-// in display order carry a number key. 1..9 resumes one, Shift+1..9 takes
+// Starred sessions are pinned on top of the session tree (see
+// sessions_tree.go), whatever their age, and the first nine in the order
+// they were starred carry a number key. 1..9 resumes one, Shift+1..9 takes
 // its star away, and [s] toggles the star of the session under the cursor.
 
 // shiftDigitIndex maps a US-keyboard shifted digit symbol to a 0-based
@@ -23,7 +23,7 @@ func shiftDigitIndex(s string) int {
 }
 
 // toggleStarOnCursor flips the star bit on the session under the cursor
-// (in detail view) or the described session (in describe-session view).
+// or the described session.
 func (v *SessionsView) toggleStarOnCursor() tea.Cmd {
 	s := v.CursorSession()
 	if s == nil {
@@ -44,16 +44,15 @@ func (v *SessionsView) toggleStarOnCursor() tea.Cmd {
 	} else {
 		v.Info("starred " + truncate(displayTitle(*s), 40))
 	}
-	v.refreshActivity()
-	v.rebuildTable()
+	v.refreshTree()
 	return nil
 }
 
 // unstarStarredAt is the Shift+1..9 handler: removes the star from the
-// session with number key n in the activity panel. The numbers that follow
+// session with number key n. The numbers that follow
 // move up by one.
 func (v *SessionsView) unstarStarredAt(n int) tea.Cmd {
-	s := v.activityStarred(n)
+	s := v.starredSession(n)
 	if s == nil {
 		return nil
 	}
@@ -66,15 +65,14 @@ func (v *SessionsView) unstarStarredAt(n int) tea.Cmd {
 		return nil
 	}
 	v.Info("unstarred " + truncate(displayTitle(*s), 40))
-	v.refreshActivity()
-	v.rebuildTable()
+	v.refreshTree()
 	return nil
 }
 
 // resumeStarred is the 1..9 handler on the home screen: opens the session
-// with number key n in the activity panel, like Enter on its card.
+// with number key n, like Enter on its row.
 func (v *SessionsView) resumeStarred(n int) tea.Cmd {
-	s := v.activityStarred(n)
+	s := v.starredSession(n)
 	if s == nil {
 		return nil
 	}

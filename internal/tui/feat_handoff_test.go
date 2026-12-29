@@ -37,7 +37,7 @@ func TestHandoffCommand(t *testing.T) {
 	if exec1(t, app, "handoff write the tests"); !strings.Contains(app.View(), "needs a session under the cursor") {
 		t.Error("project list: must ask for a session")
 	}
-	press(app, "j", "enter", "j") // session 1111, tickets ACME-118 ACME-121
+	selectSessionPrefix(t, app, "1111") // session 1111, tickets ACME-118 ACME-121
 	if exec1(t, app, "handoff"); !strings.Contains(app.View(), "<what the new session will work on>") {
 		t.Error("no focus: must show the usage")
 	}
@@ -88,7 +88,7 @@ func TestHandoffCommand(t *testing.T) {
 func TestHandoffFailures(t *testing.T) {
 	_, spawned, spawnErr := stubHandoff(t, "", errors.New("claude exited 1: not logged in"))
 	app := newTestApp(t)
-	press(app, "j", "enter", "j")
+	selectSessionPrefix(t, app, "1111")
 
 	res, _ := exec1(t, app, "handoff anything").(ResultMsg)
 	if !strings.Contains(res.Err, "not logged in") || spawned.Cwd != "" {
@@ -112,7 +112,7 @@ func TestHandoffFailures(t *testing.T) {
 func TestHandoffRefusesLiveSession(t *testing.T) {
 	args, _, _ := stubHandoff(t, "Title: a b\n\nbody", nil)
 	app := newTestApp(t)
-	press(app, "j", "enter", "j")
+	selectSessionPrefix(t, app, "1111")
 	app.Sessions().CursorSession().Live = true
 	if msg := exec1(t, app, "handoff something"); msg != nil || len(*args) != 0 {
 		t.Errorf("a running session must be refused before anything runs: %#v", msg)

@@ -12,10 +12,10 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/matiri132/claudio/internal/activity"
 	"github.com/matiri132/claudio/internal/boards"
 	"github.com/matiri132/claudio/internal/config"
 	"github.com/matiri132/claudio/internal/launch"
+	"github.com/matiri132/claudio/internal/tree"
 	"github.com/matiri132/claudio/internal/wm"
 )
 
@@ -234,11 +234,11 @@ func typeCommandRun(app *App, line string) {
 	pressRun(app, "enter")
 }
 
-// focusBoard puts the activity panel's cursor on the card of the board
+// focusBoard puts the tree's cursor on the row of the board
 // named name.
 func focusBoard(t *testing.T, app *App, name string) {
 	t.Helper()
-	focusCard(t, app, func(e activity.Entry) bool { return e.Board != nil && e.Board.Name == name })
+	focusCard(t, app, onBoard(name))
 }
 
 // A workspace with two sessions and nothing else is an auto board, shown
@@ -258,10 +258,10 @@ func TestBoardsAutosavePanelAndClose(t *testing.T) {
 	if len(list[0].Layouts) != 1 || len(list[0].Layouts[0].Windows()) != 2 {
 		t.Errorf("layout = %+v", list[0].Layouts)
 	}
-	if view := app.View(); strings.Count(view, "board acme-api · ws 3") != 2 || !strings.Contains(view, "1 board") {
-		t.Errorf("the board is not beside both projects, counted once:\n%s", view)
+	if view := app.View(); strings.Count(view, boardMark+" acme-api · ws 3") != 2 {
+		t.Errorf("the board is not under both projects:\n%s", view)
 	}
-	snapshot(t, app, "boards_panel")
+	snapshot(t, app, "boards_tree")
 
 	// A refresh before the interval does not read the screen again.
 	n := len(f.calls)
@@ -279,8 +279,8 @@ func TestBoardsAutosavePanelAndClose(t *testing.T) {
 	if len(list) != 1 || list[0].State != boards.Closed || len(list[0].Members) != 2 {
 		t.Fatalf("boards after closing every window = %+v", list)
 	}
-	if view := app.View(); !strings.Contains(view, "board acme-api · ws 3") || !strings.Contains(view, "closed") {
-		t.Errorf("activity panel does not show the closed board:\n%s", view)
+	if view := app.View(); !strings.Contains(view, boardMark+" acme-api · ws 3") || !strings.Contains(view, "closed") {
+		t.Errorf("the tree does not show the closed board:\n%s", view)
 	}
 
 	// Four days later (closed_idle is 3d) the auto board is gone.
@@ -353,7 +353,7 @@ func TestBoardsSave(t *testing.T) {
 	if list := loadBoards(t); len(list) != 1 || !list[0].IsSaved() {
 		t.Fatalf("w did not save the board: %+v", list)
 	}
-	if view := app.View(); !strings.Contains(view, "saved acme-api · ws 3: it stays in the activity panel") || !strings.Contains(view, "◆ saved") {
+	if view := app.View(); !strings.Contains(view, "saved acme-api · ws 3: it stays listed") || !strings.Contains(view, "◆ saved") {
 		t.Errorf("no confirmation or mark:\n%s", view)
 	}
 	f.windows = map[string]string{}
@@ -363,8 +363,8 @@ func TestBoardsSave(t *testing.T) {
 	if len(list) != 1 || list[0].State != boards.Closed {
 		t.Fatalf("saved board after ten days closed: %+v", list)
 	}
-	if view := app.View(); !strings.Contains(view, "board acme-api · ws 3") {
-		t.Errorf("the saved board left the panel:\n%s", view)
+	if view := app.View(); !strings.Contains(view, boardMark+" acme-api · ws 3") {
+		t.Errorf("the saved board left the tree:\n%s", view)
 	}
 	focusBoard(t, app, "acme-api · ws 3")
 	pressRun(app, "w")
@@ -530,7 +530,7 @@ func TestBoardsCloseAndDelete(t *testing.T) {
 }
 
 // A board with no session open is deleted without closing anything; D on
-// a session card only says where to press it; try levels 1 and 2 refuse.
+// a session asks to send the session to the trash; try levels 1 and 2 refuse.
 func TestBoardsCloseAndDeleteEdges(t *testing.T) {
 	app, f, now := boardsTest(t, map[string]string{role(acme1111): "3", role(acme2222): "3"})
 	refresh(app)
@@ -538,11 +538,12 @@ func TestBoardsCloseAndDeleteEdges(t *testing.T) {
 	*now = now.Add(3 * time.Minute)
 	refresh(app)
 
-	focusCard(t, app, func(e activity.Entry) bool { return e.Session != nil })
+	focusCard(t, app, func(r tree.Row) bool { return r.Session != nil })
 	pressRun(app, "D")
-	if app.Overlay() != nil || !strings.Contains(app.View(), "D closes and deletes a board: move to its card") {
-		t.Fatalf("D on a session card:\n%s", app.View())
+	if app.Overlay() != nil || app.Sessions().mode != modeConfirmDelete {
+		t.Fatalf("D on a session asks to send it to the trash, not to delete a board:\n%s", app.View())
 	}
+	pressRun(app, "n")
 
 	t.Setenv("CLAUDIO_TRY_LEVEL", "1")
 	run(app, closeAndDeleteBoardCmd(app.Config(), loadBoards(t)[0].ID))

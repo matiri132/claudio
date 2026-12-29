@@ -6,16 +6,24 @@ the way you actually think about them, resume from anywhere, and never lose a
 transcript again.
 
 ```
-claudio  ▸  :sessions   ! 1 needs you  ◐ 1 working  3 open · 34 sessions   5h ━━━─────── 34%   7d ━───────── 8%
-┌──────────────────────────────────────────────────────────────────────────────────────────────────────┐
-│       PROJECT         WORKING DIR                 SESSIONS     TURNS     TOKENS     LAST             │
-│──────────────────────────────────────────────────────────────────────────────────────────────────────│
-│ ▼     Clients         (2 projects)                2/23         2282      749.0M     2m               │
-│   !     acme-api        ~/clientes/acme/api       1/19         2021      690.0M     2m               │
-│   ◐     initech-web     ~/clientes/initech/web    1/4          261       59.1M      3d               │
-│       globex-infra    ~/git/globex-infra          4            193       19.0M      1w               │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────┘
-[↵/l] open • [tab] activity • [d] describe • [a] files • [b] boards • [v] read • [:] cmd • [?] help
+claudio  ▸  :sessions   ! 1 needs you  ◐ 1 working  ✓ 1 unseen  3 open · 5 sessions          5h —   7d —
+╭─ Sessions ───────────────────────────────────────────────────────────────────────────────────── now ─╮
+│  ▾ ★ PINNED                                                                                        1 │
+│    ▌  OPS-7  ○ closed  globex-infra                                                               ★1 │
+│    ▌ terraform state migration                                                                   30d │
+│ ❯▾ ACME                                                                                        ! 2/3 │
+│    ▾ api  ~/clientes/acme/api                                                            ! 2/3    1m │
+│      ▣ acme-api · ws 3 · open · auto                                               ws 3 · 2 sessions │
+│      ▌  ACME-130  ! needs you 40s                                                                    │
+│      ▌ rotate TLS certificates                                                      18% · $0.42 · 2m │
+│      ▌  ACME-118 +1  ◐ working 3m                                                                    │
+│      ▌ nightly ETL retries                                                          62% · $3.10 · 1m │
+│  ▾ initech-web  ~/git/initech-web                                                        ✓ 1/1    2m │
+│    ▌  WEB-42  ✓ done 2m                                                                              │
+│    ▌ landing page copy                                                              91% · $1.05 · 2m │
+│  ▸ History · 2 left out                                                                          20d │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────╯
+[↵] open • [/] filter • [→←/lh] fold • [d] describe • [1..9] resume ★ • [⇧1..9] unstar • [?] help
 ```
 
 ## Why
@@ -32,21 +40,40 @@ way to resume any of them in a fresh terminal.
 
 ## Features
 
-- **Live session list** — every transcript under `~/.claude/projects/`, grouped
-  by working directory, sortable, with token totals and last-activity age.
-- **Activity panel** — below the project list, the home screen shows what
-  is going on: the sessions that are open, starred or closed in the last
-  three days (configurable), as cards grouped by project, each with its main ticket, its
-  status and for how long (`! needs you 40s`, `◐ working 3m`), its title,
-  its context use and its last activity. Boards appear framed on the
-  right of their project's cards; `B` minimizes them all to squares in
-  their project's colour. Tab moves the focus to the panel; Enter on a
-  card focuses the window of an open session or resumes a closed one.
-  Starred sessions are listed whatever their age, and the first nine
-  carry the number key that resumes them.
-- **Message a board** — `M` in the activity panel opens a box to write one
+- **Session tree** — the home screen is one tree: client, project,
+  session. Projects below a client root (`~/clientes/*`) hang from their
+  client; the others are rows of their own. Each session shows its main
+  ticket, its status and for how long (`! needs you 40s`, `◐ working 3m`),
+  its title, its context use, its cost and its last activity. The most
+  urgent come first, and a project row carries the most urgent status of
+  its sessions, so a folded project still says someone waits. A session
+  that needs you or finished its turn stays tinted until you look at it:
+  Enter on it, or focus its window (i3, sway). Enter focuses the window of
+  an open session or resumes a closed one.
+- **Now and all** — by default the tree lists the open sessions and the
+  ones used in the last three days (configurable); the rest waits in a
+  folded History at the bottom. `:activity` lists every session, and the
+  choice is kept. `/` filters by client, project, ticket or title, over
+  every session.
+- **Project table** — `Tab` switches from the tree to a table of every
+  project (sessions, turns, tokens, last activity); Enter lists all the
+  sessions of one, old ones included, with ticket, title, model and
+  context use. `Tab` goes back to the tree, and claudio opens on the view
+  used last.
+- **User groups** — in the project table, your own cosmetic groups
+  (`Clients`, `OSS`) gather projects under one row, folded until Enter
+  opens it, with member counts and totals; a project can be in several.
+  The table is drawn like the tree: each group in capitals and in a
+  colour of its own, its projects marked with a bar of that colour, and
+  the projects in no group last, under "Other projects".
+  `:group create|add|rm|delete <name>` manages them, and a project made
+  with `:new` from a group, or from a project in one, joins it.
+- **Pinned** — starred sessions (`s`) sit on top whatever their age, in
+  the order you starred them; the first nine carry the number key that
+  resumes them.
+- **Message a board** — `M` on the tree opens a box to write one
   message, over several lines if needed, and sends it to every open
-  session of the board under the cursor (on a session card: the board that
+  session of the board under the cursor (on a session: the board that
   holds the session, or that session alone). It goes through the inbox socket that
   [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging.md)
   opens in each session (claude 2.1.224 or later), so no window takes the
@@ -64,9 +91,9 @@ way to resume any of them in a fresh terminal.
   shows. Pro/Max subscriptions only — on API-key plans the fields are absent.
 - **Session status** — with `claudio hooks install` (run by `claudio init`)
   each running session reports what it is doing: `◐` working, `!` waiting for
-  a permission or an answer, `✓` finished its turn. The project list shows
-  the most urgent status of its sessions and the header counts how many
-  need you, are working or are done.
+  a permission or an answer, `✓` finished its turn. Client and project rows
+  show the most urgent status of their sessions and the header counts how
+  many need you, are working, or finished a turn you have not looked at.
 - **Desktop notifications** — while claudio is open, a notification tells
   you when a session starts waiting for your answer or finishes its turn.
   Turn them off with `[notify] enabled = false`. On i3 and sway the title
@@ -77,8 +104,8 @@ way to resume any of them in a fresh terminal.
   `/rename` in Claude or `:title` in claudio) replaces the generated one.
   Leading issue keys become the session's tickets: `ACME-118 ACME-121
   nightly ETL retries` has two. `:title` writes the title the way `/rename`
-  does, so `claude --resume` shows the same name. The session list has a
-  `TICKET` column with the main ticket (and `+N` for the rest), and
+  does, so `claude --resume` shows the same name. Each session row shows
+  the main ticket (and `+N` for the rest), and
   `:ticket add | rm | main` edits them without retyping the title.
 - **Titles that follow the ticket** — when you type an issue key the
   session's title does not have ("comment on ACME-118"), Claude asks
@@ -109,21 +136,20 @@ way to resume any of them in a fresh terminal.
   colour with the client, the tickets and the summary
   (`ACME  ACME-118  nightly ETL retries`), on i3 and sway. Claude Code's
   status line shows the same client badge in any terminal. The client is
-  the folder under `~/clientes/`. Project names in claudio's lists carry
+  the folder under `~/clientes/`. Project names in claudio's tree carry
   the same colour, and `:color` picks it per project or per client.
 - **Boards** — put two or more claudio sessions (`[boards] min_sessions`)
   on an i3 workspace of their own and claudio takes them as a board
   (`acme-api · ws 3`), with their layout, and follows them as sessions
-  come and go. The activity panel shows it beside each project it touches;
-  `w` there saves it, so it stays until you forget it, while an unsaved
-  one is forgotten once closed for `[boards] auto_expire`. `b`, or Enter on the card, opens the list:
-  suspend a board to close its windows and end its sessions, resume it
-  later to reopen them on a new, empty workspace with the same layout. A
+  come and go. The tree lists it under each project it touches, before
+  the project's sessions; `w` there saves it, so it stays until you forget
+  it, while an unsaved one is forgotten once closed for `[boards]
+  auto_expire`. `S` on its row suspends a board: its windows close and its
+  sessions end. Enter resumes it later on a new, empty workspace with the
+  same layout, or takes you to it while it is open. `b` opens the list of
+  every board. A
   board whose windows went away without a suspend (a reboot) resumes the
   same way. Needs i3.
-- **User-defined groups** — cluster auto-detected projects into your own
-  cosmetic groups (e.g. `Clientes Craftech` containing yalo + netwey-adb).
-  Expand/collapse, member counts, multi-group membership.
 - **Project rename** — override the auto-detected project name with anything,
   per-project, persisted in `~/.config/claudio/projects.toml`.
 - **Resume in a new window** — Enter on a session launches it via
@@ -138,12 +164,13 @@ way to resume any of them in a fresh terminal.
   `c` to create a new folder; on confirm, the JSONL is moved to the new
   encoded project dir and every embedded `cwd` field is rewritten.
 - **Header** — one line on top of every screen: where you are, how many
-  sessions need you, are working or are done, how many are open, today's
+  sessions need you, are working or finished a turn you have not seen
+  (`✓ 2 unseen`), how many are open, today's
   tokens and the 5-hour and 7-day rate limits as bars with the time until
   they reset. On a narrow window it drops the reset times, today's tokens,
   the bars and the words, in that order.
-- **Command mode** — k9s-style `:command` prompt with Tab autocomplete (for
-  `:group add/rm/delete <name>`), color-coded toasts (red error / yellow
+- **Command mode** — k9s-style `:command` prompt with Tab completion (for
+  `:consolidate`, the parent folder), color-coded toasts (red error / yellow
   warning / dim info) below the body.
 - **Footer and help from one key list** — the footer shows the keys of what
   has the focus and drops the least useful ones when the window is narrow;
@@ -208,15 +235,14 @@ go build -o claudio ./cmd/claudio
 After `claudio init` ran:
 
 1. Start claudio with `claudio`.
-2. The default view (`:sessions`) lists project groups. Each group is a
-   directory that has at least one `.jsonl` transcript under it.
-3. `↵` / `l` on a group drills into its sessions. `↵` / `l` on a session
-   resumes it in a new terminal window. Esc / `h` goes back.
-4. Tab moves to the activity panel below the projects. The arrows or
-   `hjkl` move between its cards as they sit on screen; `↵` on a card takes
-   you to that session's window, or resumes it when it is closed.
-5. `:` opens command mode. Try `:rename Yalo` on the cursor's group, or
-   `:group create Clientes`. Tab autocompletes group names.
+2. The home screen is the session tree: clients, their projects and each
+   project's sessions, the ones that need you first.
+3. `j`/`k` move; `l`/`→` unfolds a row and `h`/`←` folds it or goes up to
+   its parent. `↵` on a session takes you to its window, or resumes it in
+   a new terminal when it is closed.
+4. `/` filters the tree as you type; Esc clears the filter. `:activity`
+   switches between the open and recent sessions and all of them.
+5. `:` opens command mode. Try `:rename Yalo` on a project.
 6. `?` opens a help card with every command and keybinding.
 
 If the header shows `5h —` and `7d —` instead of the rate limits,
@@ -231,9 +257,13 @@ verbatim.
 | Command | Action |
 |---|---|
 | `:q`, `:quit`, `:exit` | Quit claudio |
-| `:rename <name>` | Cosmetic rename of the cursor's project group |
+| `:sessions` / `:projects` | The session tree / the project table (also `Tab`); claudio opens on the one used last |
+| `:group create <name>` | Create an empty user group of the project table |
+| `:group add <name>` / `:group rm <name>` | Put the cursor's project in the group, or take it out (Tab completes the name) |
+| `:group delete <name>` | Delete the user group, after confirming; its projects stay |
+| `:rename <name>` | Cosmetic rename of the project under the cursor |
 | `:rename ""` | Clear the override and revert to the auto-detected name |
-| `:activity`, `:act` | Hide or show the activity panel of the home screen |
+| `:activity`, `:act` | Switch the tree between now (open and recent sessions) and all; the choice is kept |
 | `:activity <time>` | Until claudio exits, list the closed sessions used in that time (`12h`, `3d`, `1w`; a number is days; `0`: none) |
 | `:artifacts`, `:art` | Files Claude wrote or edited in the cursor's session (also `a`) |
 | `:view`, `:v` | Read the conversation of the cursor's session (also `v`) |
@@ -255,32 +285,29 @@ verbatim.
 | `:delete`, `:del`, `:rm` | Move the cursor's session to the trash (confirm modal) |
 | `:trash` | Switch to the trash view |
 | `:move`, `:mv` | Open the directory picker for the cursor's session |
-| `:group create <name>` | Create a new empty user-group |
-| `:group add <name>` | Add cursor's auto-group to user-group (Tab completes) |
-| `:group rm <name>` | Remove cursor's auto-group from user-group |
-| `:group delete <name>` | Delete the user-group entirely (confirm modal) |
 
 ## Keybindings
 
 | Key | Action |
 |---|---|
-| `↵` / `l` | Open / drill in / resume / toggle user-group expansion |
-| `esc` / `h` / `backspace` | Back / cancel |
-| `↑↓` / `j k` | Navigate rows |
-| `d` | Describe the selected item (full card) |
+| `↵` | Tree: focus or resume the session, resume or focus the board, fold or unfold any other row. Project table: list the project's sessions, or open or fold a user group; session table: focus or resume |
+| `Tab` | Switch between the tree and the project table (in command mode: complete) |
+| `→` / `l`, `←` / `h` | Tree: unfold, fold; on a row without children `←` goes up to its parent |
+| `↑↓` / `j k`, `g` / `G`, `Ctrl+D` / `Ctrl+U` | Move; first / last row; a quarter of the screen |
+| `/` | Tree: filter by client, project, ticket or title; Esc clears it |
+| `esc` / `h` / `backspace` | Back / cancel (session table, cards, trash, roadmap, move browser) |
+| `d` | Describe the session or the project under the cursor |
 | `b` | Boards (inside the list: `↵` resume or focus, `S` suspend, `w` save / unsave, `x` forget, `D` close and delete) |
-| `Tab` | Home screen: move between the project list and the activity panel |
-| `B` | Activity panel: minimize every board to a square, or expand them back |
-| `M` | Activity panel: write one message to every open session of the board (or to the session); `Ctrl+S` sends it |
-| `w` | Activity panel: save the board under the cursor so it stays listed, or make it auto again |
-| `D` | Activity panel: close the windows of the board under the cursor, end its sessions and delete it, after confirming |
-| `s` | Star or unstar the session (session list, activity panel) |
+| `M` | Tree: write one message to every open session of the board (or to the session); `Ctrl+S` sends it |
+| `w` | Tree, on a board: save it so it stays listed, or make it auto again |
+| `S` | Tree, on a board: close its windows and end its sessions, to resume them later, after confirming |
+| `D` | Tree or session table: send the session to the trash; tree, on a board: close its windows, end its sessions and delete it; after confirming |
+| `s` | Star or unstar the session |
 | `1`…`9` | Home screen: resume the starred session with that number |
 | `Shift+1`…`9` | Home screen: unstar the starred session with that number (US layout) |
 | `r` | Refresh |
 | `c` | Create folder (inside `:move` browser) |
 | `:` | Enter command mode |
-| `Tab` | Autocomplete (inside command mode) |
 | `y` / `n` | Confirm / cancel (inside confirm modals) |
 | `?` | Toggle help card |
 | `Ctrl+C` | Quit (safety) |
@@ -334,8 +361,8 @@ enabled = false
 # command = ["/usr/bin/my-notifier", "--flag"]   # title and body are appended
 ```
 
-The activity panel lists the open sessions, the starred ones and the
-closed ones used recently. Times count from a session's last message and
+In now mode the tree lists the open sessions, the starred ones and the
+closed ones used recently; the rest waits in the History. Times count from a session's last message and
 read like `90m`, `12h`, `3d`, `1w` or `1d12h`; a bare number is days.
 `:activity <time>` changes `closed_idle` until claudio exits:
 
@@ -347,7 +374,7 @@ show_closed = true     # false: no closed sessions, whatever closed_idle says
 show_starred = true    # false: starred sessions only when open or recent
 ```
 
-The panel shows every board, whatever `closed_idle` says: an auto board
+The tree shows every board, whatever `closed_idle` says: an auto board
 leaves it when `[boards] auto_expire` forgets it.
 
 Run `claudio init` to generate it with sensible defaults. The terminal autodetect
@@ -356,17 +383,22 @@ walks `$CLAUDIO_TERMINAL → $TERM_PROGRAM → $PATH probe` in priority order.
 ### `~/.config/claudio/projects.toml`
 
 ```toml
-[groups."Clientes Craftech"]
+[groups."Clients"]                 # user groups of the project table (:group)
 
 [groups."OSS"]
 notes = "open source projects"
 
 [projects."/home/foo/git/yalo"]
 name = "Yalo"
-groups = ["Clientes Craftech"]
+groups = ["Clients"]
 
-[projects."/home/foo/git/netwey/adb"]
-groups = ["Clientes Craftech"]
+[sessions."11111111-1111-4111-8111-111111111111"]
+starred = true
+starred_at = 1795000000000000000   # star order: the number keys follow it
+
+[ui]
+show_all = true                    # :activity, every session in the tree
+view = "projects"                  # Tab: open on the project table ("" or absent: the tree)
 ```
 
 claudio rewrites this file on every metadata change. Hand-editing works but only
@@ -379,9 +411,10 @@ root it is the project name. Each client gets a colour from a fixed palette,
 chosen by name, so it keeps it everywhere and across runs. A project uses
 its client's colour until it is given its own.
 
-The colour shows on the project name in the project and session lists, on
-the window header and on the status line badge. `:color` opens a picker for
-the project under the cursor (or the one whose sessions you are browsing):
+The colour shows on the client and project names in the tree, on the
+window header and on the status line badge. `:color` opens a picker for
+the project under the cursor (or the project of the board or session
+under it):
 Enter sets it for that project, `c` for the whole client, `r` returns the
 project to its client's colour. Any other colour: `:color #rrggbb`,
 `:color client #rrggbb`, `:color reset`, `:color client reset`.
@@ -462,15 +495,15 @@ and keeps the boards in `~/.local/share/claudio/boards.json`.
   moved onto its workspace joins it, one moved away leaves it, and other
   windows are ignored. The board goes with its sessions when they all move
   to another workspace.
-- **Saved:** `w` on its card in the activity panel (or in the list, or
+- **Saved:** `w` on its row in the tree (or in the list, or
   `:board save`) keeps the board whatever its age; `w` again (`:board
   unsave`) makes it auto again. `:board rename <name>` names the board
   under the cursor and saves it. A saved board keeps following its
   sessions while it is open.
 - **Forgotten:** an auto board closed for longer than `[boards]
-  auto_expire` (`"3d"` by default; `"0"`: never) is dropped from the panel
+  auto_expire` (`"3d"` by default; `"0"`: never) is dropped from the tree
   and the list. A saved one stays until `x` in the list or `:board forget`.
-- **Deleted:** `D` on its card in the activity panel (or in the list, or
+- **Deleted:** `D` on its row in the tree (or in the list, or
   `:board delete`) asks, then closes the windows of the board's open
   sessions, wherever they are, waits for them to end and drops the board.
   The conversations are kept. `x` drops the board and leaves its windows

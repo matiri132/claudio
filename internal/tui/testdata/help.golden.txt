@@ -1,44 +1,44 @@
 claudio  ▸  :help   0 open · 3 sessions                                                                                                today 0 tok   5h —   7d —
 ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                                                                                                                                                            │
-│  Help   lines 1–36 of 67                                                                                                                                   │
+│  Help   lines 1–36 of 80                                                                                                                                   │
 │                                                                                                                                                            │
-│  EVERYWHERE                                          x      drop the board from the list; its windows    h      parent folder                              │
-│  :       command mode; Tab completes                        stay                                         c      create a folder here                       │
-│  r       refresh                                     D      close the board's windows, end its           ↑↓/jk  move                                       │
-│  ctrl+c  quit                                               sessions and delete it, after asking         esc    cancel the move                            │
-│  ?       this help                                   ↑↓/jk  move                                                                                           │
-│                                                      esc    close (also q, h)                            CONFIRMATIONS                                     │
-│  PROJECT LIST                                                                                            y        do it                                    │
-│  ↵/l    open the project, or fold a user group       CONVERSATION                                        n/esc/h  cancel                                   │
-│  tab    go to the activity panel                     /        search what was said                                                                         │
-│  d      describe the project                         n/N      next / previous match                      HELP                                              │
-│  1..9   resume the starred session with that         t        expand or collapse Claude's reasoning      ↑↓/jk    scroll                                   │
-│         number                                       g/G      top / end                                  g/G      top / end                                │
-│  ⇧1..9  unstar the starred session with that         space/b  page down / up (also PgDn/PgUp,            ?/esc/h  close the help                           │
-│         number (US layout)                                    ctrl+d/ctrl+u)                                                                               │
-│  ↑↓/jk  move                                         ↑↓/jk    scroll                                     COMMANDS                                          │
-│                                                      r        read the transcript again                  :sessions           the project list (home)       │
-│  SESSION LIST                                        esc      close                                      :new                new session in the project,   │
-│  ↵/l    resume the session, or focus its window                                                                              or new project                │
-│  d      describe the session                         CONVERSATION SEARCH                                 :rename <name>      rename the project (""        │
-│  s      star or unstar the session                   ↵    search                                                             clears it)                    │
-│  esc/h  back to the projects                         esc  cancel the search                              :move               move the session to another   │
-│  ↑↓/jk  move                                                                                                                 folder (browser)              │
-│                                                      ARTIFACTS                                           :move-to <cwd>      move the session to <cwd>     │
-│  PROJECT AND SESSION LISTS                           ↵      open with the desktop's default              :consolidate <cwd>  merge the project into <cwd>  │
-│  a  files Claude wrote or edited in the session             application                                  :delete             send the session to the       │
-│  b  the board list                                   e      open in $EDITOR                                                  trash, after asking           │
-│  v  read the conversation of the session             f      only documents, or every file                :trash              the trash; Enter restores     │
-│                                                      r      read the transcript again                    :roadmap            BACKLOG.md; f flags, +/-      │
-│  ACTIVITY PANEL                                      ↑↓/jk  move; g/G first / last                                           vote                          │
-│  ↵          focus an open session's window,          esc    close                                        :group create|add|rm|delete N                     │
-│             resume a closed one                                                                                              user groups (Tab completes    │
-│  M          message the open sessions of the         SAVED COMMANDS                                                          the name)                     │
-│             session's board, or the session          ↵      run the command in a new terminal, in the    :q                  quit                          │
-│  d          describe the session                            project's folder                             :help               this help (same as ?)         │
-│  s          star or unstar the session               e      open commands.toml in $EDITOR                :artifacts          files Claude wrote or edited  │
-│  B          minimize every board, or expand them     r      read commands.toml again                                         in the session under the      │
+│  EVERYWHERE                                          v  read the conversation of the session             MOVE BROWSER                                      │
+│  :       command mode; Tab completes                                                                     ↵/l    enter the folder, or pick it               │
+│  r       refresh                                     DESCRIBE CARD                                       h      parent folder                              │
+│  ctrl+c  quit                                        ↵/l    resume the session (session card)            c      create a folder here                       │
+│  ?       this help                                   s      star or unstar the session (session card)    ↑↓/jk  move                                       │
+│                                                      esc/h  close the card                               esc    cancel the move                            │
+│  SESSION TREE                                                                                                                                              │
+│  ↵         focus an open session's window, resume    BOARD LIST                                          CONFIRMATIONS                                     │
+│            a closed one, or fold and unfold a row    ↵      resume the board on a new workspace, or      y        do it                                    │
+│  /         list only the sessions whose client,             focus it when open (also l, R)               n/esc/h  cancel                                   │
+│            project, ticket or title match            S      close the board's windows and end its                                                          │
+│  tab       every project in a table, with all its           sessions, after asking                       HELP                                              │
+│            sessions (claudio opens on the last       w      save the board so it stays listed, or        ↑↓/jk    scroll                                   │
+│            view used)                                       make it auto again                           g/G      top / end                                │
+│  esc       drop the filter                           x      drop the board from the list; its windows    ?/esc/h  close the help                           │
+│  s         star or unstar the session                       stay                                                                                           │
+│  M         message the open sessions of the          D      close the board's windows, end its           COMMANDS                                          │
+│            session's board, or the session                  sessions and delete it, after asking         :sessions           the session tree (home); Tab  │
+│  →←/lh     unfold a row, or fold it; on a row        ↑↓/jk  move                                                             switches to the projects      │
+│            without children, ← goes up to the row    esc    close (also q, h)                            :projects           every project in a table;     │
+│            above it                                                                                                          Enter lists all its sessions  │
+│  d         describe the session or the project       CONVERSATION                                        :group create <name>                              │
+│  D         send the session to the trash, after      /        search what was said                                           new user group of the         │
+│            asking                                    n/N      next / previous match                                          project table                 │
+│  1..9      resume the starred session with that      t        expand or collapse Claude's reasoning      :group add|rm <name>                              │
+│            number                                    g/G      top / end                                                      put the project in the        │
+│  ⇧1..9     unstar the starred session with that      space/b  page down / up (also PgDn/PgUp,                                group, or take it out (Tab    │
+│            number (US layout)                                 ctrl+d/ctrl+u)                                                 completes)                    │
+│  ↑↓/jk     move                                      ↑↓/jk    scroll                                     :group delete <name>                              │
+│  g/G       first / last row                          r        read the transcript again                                      delete the group, after       │
+│  ctrl+d/u  move a quarter of the screen down / up    esc      close                                                          asking; projects stay         │
+│            (also PgDn/PgUp)                                                                              :new                new session in the project,   │
+│                                                      CONVERSATION SEARCH                                                     or new project                │
+│  SESSION TREE, ON A BOARD                            ↵    search                                         :rename <name>      rename the project (""        │
+│  ↵    resume the board on a new workspace, or        esc  cancel the search                                                  clears it)                    │
+│       focus it when every session is open                                                                :move               move the session to another   │
 │                                                                                                                                                            │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
 [↑↓/jk] scroll • [g/G] top/end • [?/esc/h] close

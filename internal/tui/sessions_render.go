@@ -20,14 +20,7 @@ func (v *SessionsView) ContentView() string {
 	if v.shouldBoxBody() {
 		body = v.wrapBody(body)
 	}
-	parts := []string{v.renderTopBar(crumb)}
-	if panels := v.mainPanelLines(); len(panels) > 0 {
-		parts = append(parts, strings.Join(panels, "\n"))
-	}
-	parts = append(parts, body)
-	if panel := v.renderActivity(); panel != "" {
-		parts = append(parts, panel)
-	}
+	parts := []string{v.renderTopBar(crumb), body}
 	if toast := v.renderToast(); toast != "" {
 		parts = append(parts, toast)
 	}
@@ -35,8 +28,7 @@ func (v *SessionsView) ContentView() string {
 }
 
 // FrameView renders an overlay body inside the chrome of the main view:
-// the header with "<title>" as breadcrumb, the body and the toast. The
-// activity panel is left out so the overlay gets the height.
+// the header with "<title>" as breadcrumb, the body and the toast.
 func (v *SessionsView) FrameView(title, body string) string {
 	// Pad or cut the body to the available height so the footer stays on
 	// the same row whatever the overlay draws.
@@ -66,10 +58,9 @@ func (v *SessionsView) FrameBodySize() (width, height int) {
 }
 
 // AcceptsCommandKeys reports whether single-key command shortcuts apply:
-// only in the project list and the session list, where no other input is
-// in progress.
+// on the tree, while no filter is being typed, and on the project tables.
 func (v *SessionsView) AcceptsCommandKeys() bool {
-	return v.mode == modeGroups || v.mode == modeDetail
+	return v.inList() && !(v.mode == modeGroups && v.filtering)
 }
 
 // ToggleHelp opens the help card, or closes it when it is on screen.
@@ -88,7 +79,7 @@ func (v *SessionsView) ToggleHelp() {
 // modes already have their own borders so we leave them alone.
 func (v *SessionsView) shouldBoxBody() bool {
 	switch v.mode {
-	case modeGroups, modeDetail, modeTrash, modeRoadmap:
+	case modeTrash, modeRoadmap:
 		return true
 	}
 	return false
@@ -103,10 +94,7 @@ func (v *SessionsView) shouldBoxBody() bool {
 // clip at App.View then trims overflow on the right.
 func (v *SessionsView) wrapBody(body string) string {
 	natural := lipgloss.Width(body)
-	style := bodyBorderStyle
-	if !(v.mode == modeGroups && v.activityFocus) {
-		style = style.BorderForeground(theme.Accent)
-	}
+	style := bodyBorderStyle.BorderForeground(theme.Accent)
 	// lipgloss .Width(N) sets the FRAME width (everything inside the
 	// border, padding included). The border itself adds 2 cells on top.
 	// To land at exactly v.width visual columns we pass v.width-2.
@@ -209,27 +197,44 @@ func (v *SessionsView) HelpLine() string {
 	lists := []Scope{ScopeLists, ScopeEverywhere}
 	switch v.mode {
 	case modeGroups:
+		if v.filtering {
+			return hintLine(ScopeFilter)
+		}
 		var skip []string
+		if v.starredCount() == 0 {
+			skip = append(skip, "pinned")
+		}
 		if !v.anyBoard() {
 			skip = append(skip, "boards")
 		}
-		if v.activityFocus {
-			if it := v.activityCursor(); it != nil && it.entry.Board != nil {
-				return hints([]Scope{ScopeBoardCard, ScopeEverywhere}, skip...)
-			}
-			return hints([]Scope{ScopeActivity, ScopeEverywhere}, skip...)
+		if v.filterText == "" {
+			skip = append(skip, "filter")
 		}
-		if v.activityRows() == 0 {
-			skip = append(skip, "activity")
+		r := v.treeCursor()
+		if r != nil && r.Board != nil {
+			return hints(append([]Scope{ScopeTreeBoard}, lists...), skip...)
+		}
+		if r == nil || r.Session == nil {
+			skip = append(skip, "session")
+		}
+		return hints(append([]Scope{ScopeTree}, lists...), skip...)
+	case modeProjects:
+		var skip []string
+		if v.starredCount() == 0 {
+			skip = append(skip, "pinned")
 		}
 		return hints(append([]Scope{ScopeProjects}, lists...), skip...)
 	case modeDetail:
-		return hints(append([]Scope{ScopeSessions}, lists...))
+		var skip []string
+		if v.starredCount() == 0 {
+			skip = append(skip, "pinned")
+		}
+		return hints(append([]Scope{ScopeSessions}, lists...), skip...)
 	case modeDescribeGroup:
 		return hints([]Scope{ScopeDescribe, ScopeEverywhere}, "session")
 	case modeDescribeSession:
 		return hints([]Scope{ScopeDescribe, ScopeEverywhere})
-	case modeConfirmDelete, modeConfirmRestore, modeConfirmMove, modeConfirmGroupDelete, modeConfirmConsolidate:
+	case modeConfirmDelete, modeConfirmRestore, modeConfirmMove, modeConfirmConsolidate, modeConfirmGroupDelete:
 		return hintLine(ScopeConfirm)
 	case modeHelp:
 		return hintLine(ScopeHelp)
@@ -248,13 +253,17 @@ func (v *SessionsView) HelpLine() string {
 func (v *SessionsView) headerAndBody() (string, string) {
 	switch v.mode {
 	case modeGroups:
-		return ":sessions", v.table.View()
+		return ":sessions", v.renderTree()
+	case modeProjects:
+		return ":projects", v.renderProjectTable()
 	case modeDetail:
 		path := "(none)"
 		if v.selected != nil {
 			path = pathutil.Display(v.selected.Path)
 		}
-		return ":sessions  ▸  " + path, v.table.View()
+		return ":projects  ▸  " + path, v.renderProjectTable()
+	case modeConfirmGroupDelete:
+		return ":group delete  ▸  confirm", v.renderConfirmGroupDeleteCard()
 	case modeDescribeGroup:
 		return ":describe group", v.renderGroupCard()
 	case modeDescribeSession:
@@ -296,8 +305,6 @@ func (v *SessionsView) headerAndBody() (string, string) {
 		return crumb, body
 	case modeConfirmMove:
 		return ":move  ▸  confirm", v.renderConfirmMoveCard()
-	case modeConfirmGroupDelete:
-		return ":group delete  ▸  confirm", v.renderConfirmGroupDeleteCard()
 	case modeConfirmConsolidate:
 		return ":consolidate  ▸  confirm", v.renderConfirmConsolidateCard()
 	case modeHelp:
@@ -309,7 +316,10 @@ func (v *SessionsView) headerAndBody() (string, string) {
 		if v.newAskingTask || v.newAskingDescription {
 			return ":new", v.renderNewTextCard()
 		}
-		return ":new", v.table.View()
+		if v.listMode == modeGroups {
+			return ":new", v.renderTree()
+		}
+		return ":new", v.renderProjectTable()
 	}
 	return "", ""
 }
@@ -580,4 +590,36 @@ func humanBytes(n int64) string {
 	default:
 		return fmt.Sprintf("%d B", n)
 	}
+}
+
+func (v *SessionsView) renderGroupCard() string {
+	g := v.describedGroup
+	if g == nil {
+		return "(no group selected)"
+	}
+	auto := pathutil.FriendlyName(g.Path)
+	displayName := auto
+	hasOverride := false
+	if v.meta != nil {
+		displayName = v.meta.DisplayName(g.Path, auto)
+		hasOverride = v.meta.HasOverride(g.Path)
+	}
+	rows := []string{
+		cardTitle.Render("Project"),
+		labelLine("Name:", displayName),
+	}
+	if hasOverride {
+		rows = append(rows, labelLine("Auto Name:", auto))
+	}
+	rows = append(rows,
+		labelLine("Working Dir:", g.Path),
+		labelLine("Sessions:", fmt.Sprintf("%d", len(g.Sessions))),
+		labelLine("Live Sessions:", fmt.Sprintf("%d", g.LiveSessions)),
+		labelLine("Total Turns:", fmt.Sprintf("%d", g.TotalTurns)),
+		labelLine("Total Tokens:", fmt.Sprintf("%d (%s)", g.TotalTokens, humanInt(g.TotalTokens))),
+		labelLine("Last Activity:", fmt.Sprintf("%s (%s ago)",
+			g.LastActivity.Format("2006-01-02 15:04:05"),
+			humanAge(timeNow().Sub(g.LastActivity)))),
+	)
+	return cardBorder.Width(v.cardWidth()).Render(strings.Join(rows, "\n"))
 }

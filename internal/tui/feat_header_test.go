@@ -60,24 +60,12 @@ func headerApp(t *testing.T) (*App, *[]string) {
 	return app, &calls
 }
 
-// cursorOn1111 opens acme-api and puts the cursor on session 1111. Live
-// sessions sort first, so the position is found, not assumed.
+// cursorOn1111 puts the cursor on session 1111.
 func cursorOn1111(t *testing.T, app *App) {
 	t.Helper()
-	for i := 0; i < 3 && app.Sessions().mode != modeDetail; i++ {
-		if g := app.Sessions().CursorGroup(); g != nil && strings.HasSuffix(g.Path, "acme-api") {
-			press(app, "enter")
-			break
-		}
-		press(app, "j")
+	if id := selectSessionPrefix(t, app, "1111"); id != live1111 {
+		t.Fatalf("cursor on %s, want %s", id, live1111)
 	}
-	for i := 0; i < 3; i++ {
-		if s := app.Sessions().CursorSession(); s != nil && s.ID == live1111 {
-			return
-		}
-		press(app, "j")
-	}
-	t.Fatal("cursor never reached session 1111")
 }
 
 func observe(app *App) {

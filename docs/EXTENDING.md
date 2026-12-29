@@ -30,8 +30,12 @@ func init() {
 
 The command appears in the help card by itself. Registering a verb or a key
 that already exists panics at start-up, so a clash fails the first test run.
-`Key` only fires in the project list and the session list; `KeyHint`, when
-set, is its short label in the footer of both lists.
+`Key` fires on the session tree, while no filter is typed, and on the
+project and session tables (`Tab`); `KeyHint`, when set, is its short
+label in their footers. `CursorSession` and `CursorGroup` follow the cursor
+of whichever is on screen. The tree and the tables claim their own keys
+first (`jkhl`, `g`, `G`, `d`, `s`, `M`, `w`, `S`, `D`, `/`, `Tab`), so a
+command key must be another one.
 
 ## Keys — `RegisterKeys`
 
@@ -70,42 +74,34 @@ both the overlay and the list underneath. Implement `TextCapturer` when the
 overlay has a text input, so `:` is typed into it instead of opening
 command mode.
 
-## Panels above the project list — `RegisterMainPanel`
-
-A `MainPanel` returns the lines of a framed box for a width, or nil. The
-project list draws the panels between the header and the table and gives
-the table the rows left; return `PanelsChangedMsg{}` from a command when a
-panel may have changed height. Panels are hidden below 30 rows.
-
 ## Session data — `RegisterSessionEnricher`
 
 Runs after transcripts are parsed, off the UI goroutine, and fills fields of
 `domain.SessionSummary` in place (`Status`, `CustomTitle`, `Tickets`). It
 must leave a session untouched when it has nothing to add.
 
-## Describe card and list glyph
+## Describe card
 
 - `RegisterSessionCardLines` appends `Label: value` rows to the session card.
-- `sessionMarker` is the one-cell glyph of the first column; it must return
-  plain text because the table measures cells without understanding ANSI.
 - `displayTitle` is the title used everywhere: `CustomTitle`, else `Title`.
 
-## Boards in the activity panel — `RegisterBoards`
+## Boards in the tree — `RegisterBoards`
 
 ```go
 func init() {
     RegisterBoards(BoardHooks{
         List:        func() ([]activity.Board, error) { /* every board */ },
-        Open:        func(a *App, b activity.Board) tea.Cmd { /* Enter on a card */ },
-        ToggleSaved: func(a *App, b activity.Board) tea.Cmd { /* w on a card */ },
-        Delete:      func(a *App, b activity.Board) tea.Cmd { /* D on a card */ },
+        Open:        func(a *App, b activity.Board) tea.Cmd { /* Enter on its row */ },
+        ToggleSaved: func(a *App, b activity.Board) tea.Cmd { /* w */ },
+        Suspend:     func(a *App, b activity.Board) tea.Cmd { /* S */ },
+        Delete:      func(a *App, b activity.Board) tea.Cmd { /* D */ },
     })
 }
 ```
 
-The activity panel of the home screen lists every board it gets, as a card
-beside each project in `Board.Projects`, with `State`, `Saved` and `Note` on it; the
-title counts each `ID` once. `List` runs on every refresh, whenever a
+The session tree lists every board it gets, as a row under each project in
+`Board.Projects`, before the project's sessions, with `State`, `Saved` and
+`Note` on it. `List` runs on every refresh, whenever a
 feature returns `PanelsChangedMsg{}` and after every `ResultMsg`, so it
 reads state kept in memory. The feature forgets old boards itself.
 `Board.SessionIDs` are the sessions `M` writes to. The boards feature

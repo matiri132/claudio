@@ -51,6 +51,10 @@ type SessionSummary struct {
 	// reported by Claude on its last statusline render. Nil when no
 	// statusline cache exists for this session.
 	ContextPct *float64
+
+	// CostUSD is what the session has cost so far, from the same
+	// statusline cache. Nil when the cache has no cost.
+	CostUSD *float64
 }
 
 // Session status values. They describe the last thing the session reported,

@@ -35,6 +35,7 @@ func TestMain(m *testing.M) {
 	// The boards observer reads the window manager on every refresh; the
 	// boards tests turn it back on (boardsTest).
 	boardsObserving = false
+	readFocus = func() wm.WindowID { return wm.WindowID{} }
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

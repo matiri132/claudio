@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -302,6 +303,60 @@ func TestWorkspaceLabel(t *testing.T) {
 	} {
 		if got := workspaceLabel(in); got != want {
 			t.Errorf("workspaceLabel(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The focused window says which session the user looks at: on i3 by its
+// role, on sway by the marker at the end of its title.
+func TestFocused(t *testing.T) {
+	const id = "aaaaaaaa-0000-4000-8000-000000000001"
+	tree := func(focused string) string {
+		return `{"type":"root","nodes":[{"type":"workspace","name":"3","nodes":[
+			{"type":"con","window":1,"focused":` + strconv.FormatBool(focused == "a") + `,"name":"acme-api · nightly ETL [aaaaaaaa]","window_properties":{"window_role":"claudio-` + id + `"}},
+			{"type":"con","app_id":"foot","focused":` + strconv.FormatBool(focused == "w") + `,"name":"acme-api · nightly ETL [aaaaaaaa]"},
+			{"type":"con","window":2,"focused":` + strconv.FormatBool(focused == "b") + `,"name":"Mozilla Firefox","window_properties":{"window_role":"browser"}}]}]}`
+	}
+	i3 := func(reply string) Env {
+		env, _ := i3Env(func(call) (string, error) { return reply, nil })
+		return env
+	}
+	sway := func(reply string) Env {
+		env, _ := fakeEnv(map[string]string{"SWAYSOCK": "/run/sway"}, []string{"swaymsg"}, func(call) (string, error) { return reply, nil })
+		return env
+	}
+	for _, c := range []struct {
+		name    string
+		env     Env
+		want    WindowID
+		matches bool
+	}{
+		{"i3 role", i3(tree("a")), WindowID{Role: "claudio-" + id, Marker: "[aaaaaaaa]"}, true},
+		{"i3 other window", i3(tree("b")), WindowID{}, false},
+		{"i3 no focus", i3(tree("")), WindowID{}, false},
+		{"sway title", sway(tree("a")), WindowID{Marker: "[aaaaaaaa]"}, true},
+		{"sway wayland window", sway(tree("w")), WindowID{Marker: "[aaaaaaaa]"}, true},
+	} {
+		got, err := Detect(c.env).(FocusReporter).Focused()
+		if err != nil || got != c.want {
+			t.Errorf("%s: Focused = %+v, %v; want %+v", c.name, got, err, c.want)
+		}
+		if got.Is(id) != c.matches || got.Is("bbbbbbbb-0000-4000-8000-000000000002") {
+			t.Errorf("%s: Is(%s) = %v, want %v", c.name, id, got.Is(id), c.matches)
+		}
+	}
+}
+
+func TestMarkerIn(t *testing.T) {
+	for title, want := range map[string]string{
+		"acme-api · nightly ETL [1a2b3c4d]": "[1a2b3c4d]",
+		"acme-api [1a2b3c4d]  ":             "[1a2b3c4d]",
+		"notes [draft] for later":           "",
+		"Mozilla Firefox":                   "",
+		"[x-y]":                             "",
+	} {
+		if got := MarkerIn(title); got != want {
+			t.Errorf("MarkerIn(%q) = %q, want %q", title, got, want)
 		}
 	}
 }
